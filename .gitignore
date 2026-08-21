@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 個人の判断基準データが誤ってこのディレクトリ内に置かれた場合の保険
+# （本来は ~/判断基準壁打ち/output/ など、このリポジトリの外に保存される）
+判断OS.md
+logs/
+カバレッジ.html
