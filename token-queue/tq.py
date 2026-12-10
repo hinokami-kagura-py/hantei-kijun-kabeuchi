@@ -37,6 +37,7 @@ CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
 SNAPSHOT_FILE = os.path.join(DATA_DIR, "ratelimit_snapshot.json")
 LOCK_FILE = os.path.join(DATA_DIR, "tick.lock")
 RUN_LOG_DIR = os.path.join(DATA_DIR, "runs")
+RESULT_DIR = os.path.join(DATA_DIR, "results")
 
 DEFAULT_CONFIG = {
     # 週間枠（重み付きユニット）。`tq calibrate <使用率%>` で推定させるのが楽。
@@ -68,6 +69,25 @@ DEFAULT_CONFIG = {
     "default_permission_mode": "acceptEdits",
     "default_model": None,
     "extra_args": [],
+
+    # ---- 外部エージェントへの振り分け ----
+    # 次の3条件をすべて満たす指示は、Claude の枠を使わず外部エージェントに即渡す:
+    #   1. Computer Use（画面操作）を使わない  2. ローカルPCの操作（ファイル・コマンド等）を含まない
+    #   3. 外部AIに学習されてもよい内容（機密・個人情報を含まない）
+    # 判定方法: "rules"=キーワードのみ（迷ったら Claude 側） / "claude"=キーワードで落ちなかったものを
+    #           claude -p (classifier_model) で判定（少量の Claude 枠を使う） / "off"=明示指定のみ
+    "classifier": "claude",
+    "classifier_model": "haiku",
+    # 外部エージェント。command 中の {prompt} が指示文に置き換わる。上から順に、上限に達していないものを使う。
+    # 実行は空の一時ディレクトリで行うので、ローカルのファイルには触れない。
+    "agents": [
+        {"name": "gemini", "enabled": True, "command": ["gemini", "-p", "{prompt}"],
+         "daily_limit": 50, "timeout_sec": 900},
+        {"name": "muse", "enabled": False, "command": ["muse", "-p", "{prompt}"],
+         "daily_limit": 20, "timeout_sec": 900},
+    ],
+    # 外部エージェントでこの回数失敗したら Claude 側のキューに回す
+    "external_max_attempts": 2,
 }
 
 
@@ -254,8 +274,8 @@ def task_estimate(cfg, queue, task):
     return cfg["default_task_estimate_units"]
 
 
-def pending_tasks(queue):
-    ts = [t for t in queue["tasks"] if t["status"] == "queued"]
+def pending_tasks(queue, route="claude"):
+    ts = [t for t in queue["tasks"] if t["status"] == "queued" and t.get("route", "claude") == route]
     ts.sort(key=lambda t: (-t.get("priority", 3), t["created_at"]))
     return ts
 
@@ -317,7 +337,9 @@ def run_task(cfg, task):
     update_task(task["id"], status="running", started_at=now_local().isoformat())
     print(f"▶ [{task['id']}] {task['prompt'][:60]}  (cwd={task['cwd']})")
     try:
-        p = subprocess.run(cmd, cwd=task["cwd"], capture_output=True, text=True,
+        # 外部向けだったテキストだけのタスクは、手元のファイルに触れないよう空ディレクトリで実行
+        from_external = (task.get("route_memo") or {}).get("by") == "fallback"
+        p = subprocess.run(cmd, cwd=tempfile_dir() if from_external else task["cwd"], capture_output=True, text=True,
                            timeout=cfg["task_timeout_sec"])
         out, err, rc = p.stdout, p.stderr, p.returncode
     except subprocess.TimeoutExpired as e:
@@ -358,6 +380,161 @@ def run_task(cfg, task):
     return "done"
 
 
+# ---------------------------------------------------------------- routing
+
+# キーワードに当たったら外部には出さない（Claude 側に残す）。迷ったら出さない方に倒す。
+RULES = {
+    "computer_use": ["computer use", "クリック", "画面を", "画面上", "スクリーンショット", "screenshot", "gui",
+                     "ブラウザを操作", "ブラウザで開", "マウス", "キーボード操作", "アプリを開", "ログインして"],
+    "local_pc": ["ファイル", "フォルダ", "ディレクトリ", "リポジトリ", "repo", "コミット", "commit", "git ", "push",
+                 "ローカル", "pc", "パソコン", "インストール", "install", "ターミナル", "コマンド", "実行して",
+                 "このプロジェクト", "コード", "テストを", "ビルド", "デプロイ", "deploy", "~/", "/home/", "/users/",
+                 "c:\\", ".py", ".js", ".ts", ".md", ".json", "src/", "settings", "cron", "メールを送", "予定を"],
+    "sensitive": ["社外秘", "機密", "confidential", "極秘", "nda", "パスワード", "password", "apiキー", "api key",
+                  "token", "トークンを", "secret", "認証", "個人情報", "住所", "電話番号", "マイナンバー", "口座",
+                  "給与", "年収", "顧客", "取引先", "契約", "社内", "上司", "同僚", "家族", "健康", "病院", "診断",
+                  "日記", "判断os", "判断基準", "@gmail", "@", "売上", "未公開", "非公開", "内部"],
+}
+RULE_LABEL = {"computer_use": "Computer Use", "local_pc": "ローカル操作", "sensitive": "学習NGの可能性"}
+
+CLASSIFIER_PROMPT = """次の「指示」を、外部のAIエージェント（Gemini等）に渡してよいか判定してください。
+3つの条件をすべて満たすときだけ ok=true:
+1. Computer Use（画面のクリック・GUI操作・ブラウザ操作）を必要としない
+2. ローカルPCの操作（ファイルの読み書き、コマンド実行、手元のリポジトリやアプリの利用）を必要としない
+   ＝テキストの入出力だけで完結する（調査・執筆・翻訳・アイデア出し・一般的なコード例の作成など）
+3. 外部AIの学習に使われても困らない（機密、社内情報、個人を特定できる情報、認証情報、私的な内容を含まない）
+少しでも迷ったら ok=false。JSONだけを1行で返す:
+{{"computer_use": bool, "local_pc": bool, "sensitive": bool, "ok": bool, "reason": "20字以内"}}
+
+指示:
+<<<
+{prompt}
+>>>"""
+
+
+def rule_check(prompt):
+    low = prompt.lower()
+    hits = {k: [w for w in words if w in low] for k, words in RULES.items()}
+    return {k: v for k, v in hits.items() if v}
+
+
+def classify(cfg, task):
+    """task を "external" / "claude" に振り分け、(route, 判定メモ) を返す。"""
+    if task.get("cwd_explicit"):
+        return "claude", {"by": "rule", "reason": "--cwd 指定あり（ローカル作業）"}
+    hits = rule_check(task["prompt"])
+    if hits:
+        reason = " / ".join(f"{RULE_LABEL[k]}: {','.join(v[:3])}" for k, v in hits.items())
+        return "claude", {"by": "rule", "reason": reason}
+    mode = cfg.get("classifier", "claude")
+    if mode == "off":
+        return "claude", {"by": "off", "reason": "自動判定オフ"}
+    if mode == "rules":
+        # キーワードに当たらない＝条件1,2はおそらく満たすが、3（学習OK）はルールでは保証できない
+        return "external", {"by": "rule", "reason": "NGキーワードなし"}
+    cmd = [cfg["claude_bin"], "-p", CLASSIFIER_PROMPT.format(prompt=task["prompt"]),
+           "--model", cfg.get("classifier_model") or "haiku", "--output-format", "json",
+           "--tools", ""]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=180, cwd=tempfile_dir())
+        outer = json.loads(p.stdout.strip().splitlines()[-1])
+        text = outer.get("result") or ""
+        verdict = json.loads(text[text.index("{"): text.rindex("}") + 1])
+    except Exception as e:  # noqa: BLE001 — 判定できなければ安全側（Claude）に倒す
+        return "claude", {"by": "claude", "reason": f"判定失敗: {type(e).__name__}"}
+    ok = (verdict.get("ok") is True and not verdict.get("computer_use")
+          and not verdict.get("local_pc") and not verdict.get("sensitive"))
+    return ("external" if ok else "claude"), {"by": "claude", "reason": verdict.get("reason", ""),
+                                              "verdict": verdict}
+
+
+def tempfile_dir():
+    import tempfile
+    return tempfile.mkdtemp(prefix="tq-")
+
+
+def classify_pending(cfg):
+    q = load_queue()
+    for t in [t for t in q["tasks"] if t["status"] == "queued" and t.get("route") == "auto"]:
+        route, memo = classify(cfg, t)
+        update_task(t["id"], route=route, route_memo=memo)
+        print(f"  振り分け [{t['id']}] → {route}（{memo['reason']}）")
+
+
+def agent_runs_today(queue, name):
+    today = now_local().date().isoformat()
+    return sum(1 for t in queue["tasks"]
+               if t.get("agent") == name and (t.get("finished_at") or "").startswith(today))
+
+
+def pick_agent(cfg, queue, task):
+    agents = [a for a in cfg["agents"] if a.get("enabled")]
+    if task.get("prefer_agent"):
+        agents.sort(key=lambda a: a["name"] != task["prefer_agent"])
+    tried = set(task.get("failed_agents") or [])
+    for a in agents:
+        if a["name"] in tried:
+            continue
+        if agent_runs_today(queue, a["name"]) < a.get("daily_limit", 10**9):
+            return a
+    return None
+
+
+def run_external(cfg, task, agent):
+    ensure_dirs()
+    os.makedirs(RESULT_DIR, exist_ok=True)
+    cmd = [c.replace("{prompt}", task["prompt"]) for c in agent["command"]]
+    workdir = tempfile_dir()  # 空ディレクトリ: ローカルのファイルには触れさせない
+    log_path = os.path.join(RUN_LOG_DIR, f"{task['id']}.log")
+    update_task(task["id"], status="running", agent=agent["name"], started_at=now_local().isoformat())
+    print(f"▶ [{task['id']}] → {agent['name']}  {task['prompt'][:60]}")
+    try:
+        p = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=agent.get("timeout_sec", 900))
+        out, err, rc = p.stdout, p.stderr, p.returncode
+    except FileNotFoundError:
+        out, err, rc = "", f"[tq] コマンドが見つからない: {cmd[0]}", 127
+    except subprocess.TimeoutExpired:
+        out, err, rc = "", "[tq] timeout", -1
+    with open(log_path, "w", encoding="utf-8") as f:
+        f.write(f"$ agent={agent['name']} cwd={workdir}\n\n{out}\n--- stderr ---\n{err}")
+
+    attempts = task.get("attempts", 0) + 1
+    if rc != 0 or not out.strip():
+        failed = list(task.get("failed_agents") or []) + [agent["name"]]
+        if attempts >= cfg["external_max_attempts"] or not pick_agent(cfg, load_queue(), {**task, "failed_agents": failed}):
+            update_task(task["id"], status="queued", route="claude", agent=None, attempts=0, failed_agents=failed,
+                        route_memo={"by": "fallback", "reason": f"外部エージェント失敗 → Claude へ ({agent['name']} rc={rc})"})
+            print(f"  ✗ {agent['name']} 失敗 (rc={rc}) → Claude 側キューへ回した  ログ: {log_path}")
+        else:
+            update_task(task["id"], status="queued", attempts=attempts, failed_agents=failed)
+            print(f"  ✗ {agent['name']} 失敗 (rc={rc}) → 次回別のエージェントで再試行  ログ: {log_path}")
+        return "failed"
+
+    result_path = os.path.join(RESULT_DIR, f"{task['id']}.md")
+    with open(result_path, "w", encoding="utf-8") as f:
+        f.write(f"# {task['prompt'][:80]}\n\n- agent: {agent['name']}\n- finished: {now_local():%Y-%m-%d %H:%M}\n\n{out}")
+    update_task(task["id"], status="done", finished_at=now_local().isoformat(), attempts=attempts,
+                result=out[:2000], result_path=result_path, log=log_path)
+    print(f"  ✓ 完了  結果: {result_path}")
+    return "done"
+
+
+def dispatch_external(cfg, dry_run=False):
+    """外部向けタスクは Claude の枠と無関係なので、待たずにすぐ渡す。"""
+    q = load_queue()
+    for t in pending_tasks(q, "external"):
+        agent = pick_agent(cfg, q, t)
+        if agent is None:
+            print(f"  [{t['id']}] 使える外部エージェントなし（無効 or 本日上限）→ 次回")
+            continue
+        if dry_run:
+            print(f"  [dry-run] [{t['id']}] → {agent['name']}  {t['prompt'][:60]}")
+            continue
+        run_external(cfg, t, agent)
+        q = load_queue()
+
+
 # ---------------------------------------------------------------- formatting
 
 def fmt_units(u):
@@ -390,12 +567,24 @@ def cmd_add(args):
         "note": args.note,
         "status": "queued",
         "created_at": now_local().isoformat(),
+        "cwd_explicit": bool(args.cwd),
+        "prefer_agent": args.agent,
+        "route": args.route,
     }
+    if args.route == "auto" and not args.defer_classify:
+        task["route"], task["route_memo"] = classify(cfg, task)
+    elif args.route != "auto":
+        task["route_memo"] = {"by": "manual", "reason": args.reason or "手動指定"}
     with queue_lock():
         q = load_queue()
         q["tasks"].append(task)
         save_json(QUEUE_FILE, q)
-    print(f"キューに追加: [{task['id']}] p{task['priority']}  見積 {fmt_units(task_estimate(cfg, q, task))}  {task['cwd']}")
+    memo = task.get("route_memo") or {}
+    if task["route"] == "external":
+        print(f"キューに追加: [{task['id']}] → 外部エージェント（{memo.get('reason', '')}）次の tick ですぐ渡す")
+    else:
+        print(f"キューに追加: [{task['id']}] → {task['route']} p{task['priority']}  見積 {fmt_units(task_estimate(cfg, q, task))}"
+              f"  {task['cwd']}" + (f"（{memo['reason']}）" if memo.get("reason") else ""))
 
 
 def cmd_list(args):
@@ -405,11 +594,12 @@ def cmd_list(args):
     if not tasks:
         print("（キューは空）")
         return
-    order = {t["id"]: i for i, t in enumerate(pending_tasks(q))}
+    order = {t["id"]: i for i, t in enumerate(pending_tasks(q, "external") + pending_tasks(q))}
     tasks.sort(key=lambda t: (t["status"] != "queued", order.get(t["id"], 0), t["created_at"]))
     for t in tasks:
         est = fmt_units(t.get("actual_units") if t["status"] == "done" else task_estimate(cfg, q, t))
-        print(f"{t['id']}  {t['status']:<7} p{t.get('priority', 3)}  {est:>6}  {t['prompt'][:50]!s:<50}  {t['cwd']}")
+        route = t.get("agent") or t.get("route", "claude")
+        print(f"{t['id']}  {t['status']:<7} {route:<8} p{t.get('priority', 3)}  {est:>6}  {t['prompt'][:46]!s:<46}  {t['cwd']}")
 
 
 def cmd_rm(args):
@@ -443,7 +633,8 @@ def cmd_status(args):
         print(f"5時間枠    : {snap['five_hour_pct']:.0f}%")
     ok, reason, chosen = plan(cfg, q, st)
     print(f"判定       : {'放出する' if ok else '待機'} — {reason}")
-    print(f"待機タスク : {len(pending_tasks(q))} 件")
+    print(f"待機タスク : Claude {len(pending_tasks(q))} 件 / 外部 {len(pending_tasks(q, 'external'))} 件"
+          f" / 未判定 {len(pending_tasks(q, 'auto'))} 件")
     for t, est in chosen:
         print(f"  → 次に流す [{t['id']}] p{t.get('priority', 3)} {fmt_units(est)}  {t['prompt'][:50]}")
 
@@ -458,6 +649,9 @@ def cmd_tick(args):
             print("別の tick が実行中")
             return
         stamp = now_local().strftime("%Y-%m-%d %H:%M")
+        if not args.dry_run:
+            classify_pending(cfg)
+        dispatch_external(cfg, dry_run=args.dry_run)
         ran = 0
         while ran < cfg["max_tasks_per_tick"]:
             q = load_queue()
@@ -484,6 +678,34 @@ def cmd_tick(args):
             ran += 1
             if res == "abort":
                 break
+
+
+def cmd_show(args):
+    q = load_queue()
+    for t in q["tasks"]:
+        if t["id"] == args.id:
+            for k in ("prompt", "status", "route", "agent", "route_memo", "cwd", "priority",
+                      "actual_units", "cost_usd", "log", "result_path"):
+                if t.get(k) is not None:
+                    print(f"{k:<12}: {t[k] if not isinstance(t[k], dict) else json.dumps(t[k], ensure_ascii=False)}")
+            if t.get("result"):
+                print("\n--- result ---\n" + t["result"])
+            return
+    sys.exit("見つからない: " + args.id)
+
+
+def cmd_route(args):
+    update_task(args.id, route=args.route, status="queued", attempts=0, failed_agents=[],
+                route_memo={"by": "manual", "reason": "tq route で手動変更"})
+    print(f"[{args.id}] → {args.route}")
+
+
+def cmd_classify(args):
+    """判定だけ試す（キューには積まない）。"""
+    route, memo = classify(load_config(), {"prompt": args.prompt, "cwd_explicit": False})
+    print(f"→ {route}  ({memo.get('by')}: {memo.get('reason')})")
+    if memo.get("verdict"):
+        print(json.dumps(memo["verdict"], ensure_ascii=False))
 
 
 def cmd_calibrate(args):
@@ -557,13 +779,15 @@ def cmd_statusline(args):
     if snap["seven_day_pct"] is not None or snap["five_hour_pct"] is not None:
         save_json(SNAPSHOT_FILE, snap)
 
-    n = len(pending_tasks(load_queue()))
+    qq = load_queue()
+    n = len(pending_tasks(qq))
+    n_ext = len(pending_tasks(qq, "external"))
     parts = []
     if snap["seven_day_pct"] is not None:
         parts.append(f"週 {snap['seven_day_pct']:.0f}%")
     if snap["five_hour_pct"] is not None:
         parts.append(f"5h {snap['five_hour_pct']:.0f}%")
-    parts.append(f"tq {n}件")
+    parts.append(f"tq {n}件" + (f"+外部{n_ext}" if n_ext else ""))
     print(" | ".join(parts))
 
 
@@ -590,7 +814,28 @@ def main(argv=None):
     a.add_argument("--permission-mode", help="claude -p の --permission-mode（既定: config）")
     a.add_argument("--allowed-tools", help='例: "Read,Edit,Bash(git diff:*)"')
     a.add_argument("--note")
+    g = a.add_mutually_exclusive_group()
+    g.add_argument("--external", dest="route", action="store_const", const="external",
+                   help="外部エージェントに渡してよい（3条件を満たす）と明示")
+    g.add_argument("--claude", dest="route", action="store_const", const="claude", help="Claude 側に固定")
+    a.set_defaults(route="auto")
+    a.add_argument("--agent", help="外部エージェントの希望（例: gemini）")
+    a.add_argument("--reason", help="--external/--claude の理由メモ")
+    a.add_argument("--defer-classify", action="store_true", help="自動判定を次の tick まで遅らせる")
     a.set_defaults(func=cmd_add)
+
+    sh = sp.add_parser("show", help="タスクの詳細と結果")
+    sh.add_argument("id")
+    sh.set_defaults(func=cmd_show)
+
+    ro = sp.add_parser("route", help="振り分け先を手動で変更")
+    ro.add_argument("id")
+    ro.add_argument("route", choices=["claude", "external"])
+    ro.set_defaults(func=cmd_route)
+
+    cl = sp.add_parser("classify", help="振り分け判定だけ試す")
+    cl.add_argument("prompt")
+    cl.set_defaults(func=cmd_classify)
 
     l = sp.add_parser("list", help="キューを表示")
     l.add_argument("-a", "--all", action="store_true", help="完了分も表示")

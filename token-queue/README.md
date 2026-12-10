@@ -1,12 +1,55 @@
 # tq — 週間トークン枠を余らせないための低優先度キュー
 
 急ぎではない指示（リファクタ、テスト追加、ドキュメント整備、調査…）をキューに積んでおき、
-**週の枠が余りそうなときだけ** `claude -p` で自動的にまとめて流す仕組み。Python 標準ライブラリのみ。
+**週の枠が余りそうなときだけ** `claude -p` で自動的にまとめて流す仕組み。
+さらに、**外部AIに渡してよい指示は Gemini / Muse など他のエージェントへ自動で回し**、Claude の枠を使わない。
+Python 標準ライブラリのみ。
+
+## 振り分け（外部エージェント / Claude）
+
+次の3条件を**すべて**満たす指示だけを外部エージェントに渡す。迷ったら Claude 側に残す。
+
+1. Computer Use（画面操作）を使わない
+2. ローカルPCの操作（ファイル・コマンド・手元のリポジトリやアプリ）を含まない＝テキストだけで完結する
+3. 外部AIに学習されてもよい（機密・社内情報・個人情報・認証情報・私的な内容を含まない）
+
+判定の順序:
+
+| 段階 | 内容 |
+|---|---|
+| 明示指定 | `--external` / `--claude`（`/tq-add` では Claude 自身が判定してこれを付ける） |
+| `--cwd` 指定 | ローカル作業とみなして Claude |
+| キーワード | 「ファイル」「コミット」「.py」「クリック」「社外秘」「個人情報」「家族」…に当たれば Claude |
+| LLM判定 | 上を通過したものだけ `claude -p --model haiku`（ツールなし）で3条件を判定。失敗時は Claude |
+
+- 外部行きのタスクは Claude の枠と無関係なので、**次の tick ですぐ**渡す（エージェントごとに1日の上限あり）。
+- 外部エージェントは**空の一時ディレクトリ**で実行するので、手元のファイルには触れない。
+- 結果は `~/.claude/token-queue/results/<id>.md`、`tq show <id>` でも見られる。
+- 失敗したら別のエージェントで再試行し、`external_max_attempts`（既定2）回失敗するか使えるエージェントが尽きたら、Claude 側のキューに回す。
+- 判定だけ試す: `tq classify "指示"`／後から変える: `tq route <id> external|claude`
+- 判定方式は `tq config classifier claude|rules|off`（`rules` は Claude 枠を使わないが、条件3はキーワードでしか見られない）。
+
+### エージェントの設定
+
+`tq config agents '<JSON>'` で設定する。`{prompt}` が指示文に置き換わる。上から順に、有効かつ当日上限未満のものを使う。
+
+```json
+[
+  {"name": "gemini", "enabled": true,  "command": ["gemini", "-p", "{prompt}"], "daily_limit": 50, "timeout_sec": 900},
+  {"name": "muse",   "enabled": false, "command": ["muse", "-p", "{prompt}"],   "daily_limit": 20, "timeout_sec": 900}
+]
+```
+
+- **Gemini**: [Gemini CLI](https://github.com/google-gemini/gemini-cli) の非対話モード `gemini -p` を既定で使う（事前に `gemini` でログインしておく）。
+- **Muse**: 「Muse」という名前のツールは複数あり、公式のCLIの書式も確認できていないので、**既定では無効**にしてある。
+  使っているCLIの「プロンプトを1回渡して結果を標準出力に出す」書式に合わせて `command` を書き換え、`enabled` を true にする。
+- 標準出力に結果を出して終了コード0で終わるコマンドなら、何でもエージェントとして足せる。
 
 ## しくみ
 
 ```
           tq add / /tq-add                 cron（1時間ごと）
+                                     ├─ 未判定タスクを振り分け → 外部向けは Gemini/Muse に即渡す
  あなた ─────────────────▶ queue.json ◀──── tq tick
                                               │
            ~/.claude/projects/**/*.jsonl ──▶ 使用量集計 ──▶ 余り見込み = 週間枠×(1-予備) − 使用済み − 通常利用の見込み
@@ -63,6 +106,8 @@ Claude Code のステータスライン入力に `rate_limits`（週間・5時�
 ```bash
 tq add "src/ 以下の型ヒント不足を補って、mypy が通る状態にする" --cwd ~/proj -p 4
 tq add "README の英語版を作る" --cwd ~/proj --allowed-tools "Read,Write,Edit"
+tq add "Rustの所有権を初心者向けに解説" --external --agent gemini   # 外部へ明示
+tq show <id>         # 詳細と結果
 tq list              # 待機・失敗中のタスク（-a で完了分も）
 tq status            # 今週の使用量・余り見込み・次に流す予定
 tq tick --dry-run    # 今 tick したら何が流れるか
