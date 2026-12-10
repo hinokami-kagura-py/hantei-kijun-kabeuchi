@@ -1,13 +1,20 @@
 {
+  "enabledPlugins": {
+    "cli-anything@cli-anything": true,
+    "impeccable@impeccable": true
+  },
   "extraKnownMarketplaces": {
     "cli-anything": {
       "source": {
         "source": "github",
         "repo": "HKUDS/CLI-Anything"
       }
+    },
+    "impeccable": {
+      "source": {
+        "source": "github",
+        "repo": "pbakaus/impeccable"
+      }
     }
-  },
-  "enabledPlugins": {
-    "cli-anything@cli-anything": true
   }
 }
