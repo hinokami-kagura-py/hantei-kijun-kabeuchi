@@ -64,6 +64,10 @@ python scripts/coverage.py --dir <path>   # 判断OS.mdがあるディレクト�
 
 分野の一覧は `判断OS.md` 内の「## 分野一覧」セクションから動的に読み込む。見つからない場合はデフォルトの6分野（仕事・キャリア／人間関係／お金／健康・生活／技術・ツール／生き方・価値観）にフォールバックする。この行は自分の状況に合わせて自由に書き換えてよい。
 
+## おまけ: token-queue
+
+`token-queue/` には、週間トークン枠が余りそうなときだけ低優先度の指示を `claude -p` でまとめて流すキュー（`tq`）が入っている。詳しくは [token-queue/README.md](token-queue/README.md)。
+
 ## ライセンス
 
 [MIT](LICENSE)
