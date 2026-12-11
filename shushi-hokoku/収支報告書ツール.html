@@ -102,7 +102,7 @@
 <body>
 <header class="app">
   <h1>任意後見 収支報告書作成ツール</h1>
-  <p>通帳・カード明細・レシートから、家庭裁判所提出用の「収支予定表」「財産目録（預貯金・現金）」と、選任後の「収支状況報告書」を作成します。データはこのブラウザ内だけに保存され、外部には送信されません。</p>
+  <p>通帳・カード明細・レシートから、家庭裁判所提出用の「収支予定表」「財産目録（預貯金・現金）」と、選任後の「収支状況報告書」を作成します。通帳・レシートは写真やPDFからも読み取れます。データはこのブラウザ内だけに保存され、外部には送信されません（AI読み取りを使うときだけ、選んだ写真・PDFがAnthropic社に送信されます）。</p>
 </header>
 <nav class="tabs" id="tabs">
   <button data-tab="t-basic" class="active">① 基本情報・口座</button>
@@ -193,6 +193,26 @@
     </div>
   </div>
   <div class="card">
+    <h2>通帳の写真・PDFから読み取る（AI読み取り）</h2>
+    <p class="hint">記帳した通帳のページをスマホで撮った写真（JPEG/PNG）や、スキャン・ネットバンキングのPDFを選ぶと、AIが明細行を読み取ります。複数ファイル・複数ページをまとめて選べます。読み取り結果は下の表で確認・修正してから取り込みます。<span class="ai-need"></span></p>
+    <div class="row">
+      <label class="f">取込先の口座<select id="ocrb-acct"></select></label>
+      <label class="f">通帳の写真・PDF<input type="file" id="ocrb-file" accept="image/*,application/pdf" multiple></label>
+      <button class="primary" id="ocrb-run">AIで読み取る</button>
+    </div>
+    <div id="ocrb-status" class="hint"></div>
+    <div id="ocrb-review" style="display:none">
+      <h3>読み取り結果の確認</h3>
+      <p class="hint">赤い行は「前の行の残高＋入金－出金」が、その行の残高と合いません。読み間違いの可能性があるので、通帳と見比べて直してください。取り込まない行はチェックを外します。</p>
+      <div class="scroll" style="max-height:420px"><table class="grid" id="ocrb-table"></table></div>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="ocrb-import">チェックした行を取り込む</button>
+        <button id="ocrb-cancel">読み取り結果を破棄</button>
+        <span id="ocrb-msg" class="hint"></span>
+      </div>
+    </div>
+  </div>
+  <div class="card">
     <h2>通帳の手入力（CSVがない場合）</h2>
     <p class="hint">通帳を見ながら1行ずつ入力します。Enterキーで次の行へ進めます。</p>
     <div class="row">
@@ -209,6 +229,28 @@
 
 <!-- ③ レシート -->
 <section class="tab" id="t-receipt">
+  <div class="card">
+    <h2>レシートの写真・PDFから読み取る（AI読み取り）</h2>
+    <p class="hint">レシート・領収書の写真（JPEG/PNG）やPDFを選ぶと、AIが日付・店名・合計金額を読み取ります。<b>1枚の写真やPDFに何枚ものレシートが並んでいても、1枚ずつ分けて読み取ります</b>（重ならないように並べて撮ると精度が上がります）。複数ファイルもまとめて選べます。<span class="ai-need"></span></p>
+    <div class="row">
+      <label class="f">レシートの写真・PDF<input type="file" id="ocrr-file" accept="image/*,application/pdf" multiple></label>
+      <label class="f">支払った人（既定）
+        <select id="ocrr-method"><option value="cash">本人の手元金（現金）</option><option value="advance">後見人等が立替</option></select>
+      </label>
+      <button class="primary" id="ocrr-run">AIで読み取る</button>
+    </div>
+    <div id="ocrr-status" class="hint"></div>
+    <div id="ocrr-review" style="display:none">
+      <h3>読み取り結果の確認</h3>
+      <p class="hint">カード払いのレシートは、カード明細と二重になるため最初からチェックを外しています。赤い行は、すでに入力済みのレシートやカード明細と日付・金額が同じもの（重複の可能性）です。</p>
+      <div class="scroll" style="max-height:420px"><table class="grid" id="ocrr-table"></table></div>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="ocrr-import">チェックしたレシートを取り込む</button>
+        <button id="ocrr-cancel">読み取り結果を破棄</button>
+        <span id="ocrr-msg" class="hint"></span>
+      </div>
+    </div>
+  </div>
   <div class="card">
     <h2>レシート・領収書の入力</h2>
     <p class="hint">お母様のお金から支払ったもののみ入力します。<b>カードで払ったレシートは、カード明細と二重になるため入力不要</b>です（入力した場合は④で重複の候補として赤く表示されます）。後見人等が立て替えた場合は支払方法を「立替」にしてください。</p>
@@ -276,6 +318,27 @@
 
 <!-- ⑥ 設定 -->
 <section class="tab" id="t-settings">
+  <div class="card" id="ai-settings">
+    <h2>AI読み取りの設定（通帳・レシートの写真/PDF読み取り）</h2>
+    <p class="hint">写真・PDFの読み取りには、Anthropic社のAI（Claude）を使います。<b>読み取る写真・PDFは、読み取りのためにAnthropic社のサーバーへ送信されます</b>（それ以外のデータ、たとえば入力済みの明細や氏名は送信されません）。通帳やレシートにはお母様の個人情報が含まれるため、了承できる場合だけ使ってください。使わない場合は、CSV取込や手入力で入力できます。</p>
+    <ol class="hint" style="margin:4px 0 8px 1em;padding-left:1em">
+      <li>Anthropicのコンソール（console.anthropic.com）でアカウントを作り、「API Keys」でAPIキー（sk-ant-… で始まる文字列）を作成します。利用料は読み取った量に応じて、そのアカウントに請求されます（レシート1枚あたり数円程度が目安です）。</li>
+      <li>作ったAPIキーを下に貼り付けます。</li>
+    </ol>
+    <div class="row">
+      <label class="f">APIキー<input type="password" id="ai-key" placeholder="sk-ant-..." style="min-width:320px" autocomplete="off"></label>
+      <label class="f">AIモデル
+        <select id="ai-model">
+          <option value="claude-opus-5-5">Claude Opus 5.5（高精度・おすすめ）</option>
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5（標準）</option>
+          <option value="claude-haiku-5-5">Claude Haiku 5.5（低価格）</option>
+        </select>
+      </label>
+    </div>
+    <label style="display:block;margin:4px 0"><input type="checkbox" id="ai-remember"> APIキーをこのパソコン（このブラウザ）に保存する（共用のパソコンでは保存しないでください。保存しない場合は、ツールを開き直すたびに入力が必要です）</label>
+    <label style="display:block;margin:4px 0"><input type="checkbox" id="ai-consent"> 読み取る写真・PDFがAnthropic社に送信されることを理解し、同意します</label>
+    <div class="row"><button id="ai-save" class="primary">設定を保存</button><button id="ai-forget" class="danger">保存したAPIキーを削除</button><span id="ai-msg" class="hint"></span></div>
+  </div>
   <div class="card">
     <h2>バックアップ</h2>
     <p class="hint">データはこのブラウザに自動保存されます。パソコンの買い替えやブラウザのデータ削除に備え、定期的にバックアップファイルを保存してください（ファイルには個人情報が含まれます。取扱いに注意してください）。</p>
@@ -732,6 +795,7 @@ function renderBasic() {
 function renderImportSelectors() {
   $("#imp-acct").innerHTML = acctOptions($("#imp-acct").value);
   $("#man-acct").innerHTML = acctOptions($("#man-acct").value);
+  $("#ocrb-acct").innerHTML = acctOptions($("#ocrb-acct").value);
 }
 function renderReceiptForm() {
   $("#rc-cat").innerHTML = catOptions($("#rc-cat").value || "out_kaigo", "out").replace('<option value="">（未分類）</option>', "");
@@ -1123,7 +1187,7 @@ function loadSample() {
 /* ================================================================
  *  イベント
  * ================================================================ */
-function renderAll() { renderBasic(); renderImportSelectors(); renderReceiptForm(); renderList(); renderSettings();
+function renderAll() { renderAiSettings(); renderBasic(); renderImportSelectors(); renderReceiptForm(); renderList(); renderSettings();
   if ($("#t-report").classList.contains("active")) renderReport(); }
 
 function bind() {
@@ -1311,7 +1375,342 @@ function drawPreview() {
   $("#imp-msg").textContent = `読み取れた明細：${list.length}件${skipped ? `（読めない行：${skipped}）` : ""}`;
 }
 
-load(); bind(); renderAll();
+/* ================================================================
+ *  AI読み取り（通帳・レシートの写真/PDF）
+ *  Claude API をブラウザから直接呼び出す（公式SDKをCDNから読み込み）
+ *  送信するのは選んだ写真・PDFと読み取り指示のみ
+ * ================================================================ */
+const AI_STORE_KEY = "nini-kouken-ai-v1";   // APIキー等はバックアップ(S)とは別に保存
+const SDK_URL = "https://esm.sh/@anthropic-ai/sdk@1.20.0";
+let AI = { key: "", model: "claude-opus-5-5", remember: false, consent: false };
+let sdkPromise = null;
+function aiLoad() {
+  try { const v = JSON.parse(localStorage.getItem(AI_STORE_KEY) || "null"); if (v) AI = { ...AI, ...v }; } catch (e) {}
+}
+function aiPersist() {
+  const keep = { model: AI.model, remember: AI.remember, consent: AI.consent, key: AI.remember ? AI.key : "" };
+  try { localStorage.setItem(AI_STORE_KEY, JSON.stringify(keep)); } catch (e) {}
+}
+function aiReady() { return AI.key && AI.consent; }
+function renderAiSettings() {
+  $("#ai-key").value = AI.key; $("#ai-model").value = AI.model;
+  $("#ai-remember").checked = AI.remember; $("#ai-consent").checked = AI.consent;
+  $$(".ai-need").forEach(el => el.innerHTML = aiReady() ? "" :
+    ` <span class="warn">※ 使う前に、⑥「設定・バックアップ」の「AI読み取りの設定」でAPIキーの入力と同意が必要です。</span>`);
+}
+function loadSdk() {
+  if (!sdkPromise) sdkPromise = import(SDK_URL).catch(e => { sdkPromise = null; throw new Error("AI読み取りの部品を読み込めませんでした。インターネットに接続しているか確認してください。"); });
+  return sdkPromise;
+}
+
+/* ---- ファイル → Claude に渡す content ブロック ---- */
+function blobToB64(blob) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+}
+async function fileToBlock(file) {
+  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+  if (isPdf) {
+    if (file.size > 30 * 1024 * 1024) throw new Error(`${file.name}：PDFが大きすぎます（30MBまで）。ページを分けてください。`);
+    return { type: "document", source: { type: "base64", media_type: "application/pdf", data: await blobToB64(file) } };
+  }
+  // 画像は長辺2400pxまで縮小してJPEGに（スマホ写真の容量を抑える）
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(`${file.name}：画像を開けませんでした。HEIC形式（iPhoneの標準）の場合は、JPEG形式で保存し直すか、スクリーンショットにしてから選んでください。`)); i.src = url; });
+    const MAX = 2400, sc = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(img.naturalWidth * sc); cv.height = Math.round(img.naturalHeight * sc);
+    const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height); ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(res => cv.toBlob(res, "image/jpeg", 0.9));
+    return { type: "image", source: { type: "base64", media_type: "image/jpeg", data: await blobToB64(blob) } };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/* ---- Claude 呼び出し（構造化出力でJSONを受け取る） ---- */
+async function aiExtract(file, prompt, schema) {
+  if (!aiReady()) throw new Error("⑥「設定・バックアップ」でAPIキーの入力と、送信への同意をしてください。");
+  const block = await fileToBlock(file);
+  const mod = await loadSdk();
+  const Anthropic = mod.default || mod.Anthropic;
+  const client = new Anthropic({ apiKey: AI.key, dangerouslyAllowBrowser: true });
+  const params = {
+    model: AI.model,
+    max_tokens: 16000,
+    output_config: { effort: "medium", format: { type: "json_schema", schema } },
+    messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }],
+  };
+  // 安全判定で断られた場合に別モデルで自動再実行（Opus/Sonnetのみ対応）
+  if (!/haiku/.test(AI.model)) { params.betas = ["server-side-fallback-2026-07-01"]; params.fallbacks = "default"; }
+  let res;
+  try {
+    res = await client.beta.messages.create(params);
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error("APIキーが正しくありません。⑥の設定を確認してください。");
+    if (e instanceof Anthropic.PermissionDeniedError) throw new Error("このAPIキーでは利用が許可されていません（モデルや利用枠を確認してください）。");
+    if (e instanceof Anthropic.RateLimitError) throw new Error("利用回数の上限に達しました。少し時間をおいてから再度お試しください。");
+    if (e instanceof Anthropic.BadRequestError) throw new Error(`${file.name}：AIが受け付けませんでした（${e.message}）。画像サイズやPDFのページ数を減らしてお試しください。`);
+    if (e instanceof Anthropic.APIConnectionError) throw new Error("AIに接続できませんでした。インターネット接続を確認してください。");
+    if (e instanceof Anthropic.APIError) throw new Error(`AIの呼び出しでエラーが発生しました（${e.status || ""} ${e.message}）`);
+    throw e;
+  }
+  if (res.stop_reason === "refusal") throw new Error(`${file.name}：AIがこの画像の読み取りを断りました。別の写真でお試しください。`);
+  if (res.stop_reason === "max_tokens") throw new Error(`${file.name}：内容が多すぎて読み取りきれませんでした。ページや枚数を分けてください。`);
+  const text = res.content.filter(b => b.type === "text").map(b => b.text).join("");
+  try { return JSON.parse(text); } catch (e) { throw new Error(`${file.name}：読み取り結果を解釈できませんでした。もう一度お試しください。`); }
+}
+
+/* ---- 通帳 ---- */
+const PASSBOOK_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["rows", "warnings"],
+  properties: {
+    rows: { type: "array", items: { type: "object", additionalProperties: false,
+      required: ["date", "description", "withdrawal", "deposit", "balance", "balance_visible"],
+      properties: {
+        date: { type: "string", description: "西暦の YYYY-MM-DD" },
+        description: { type: "string", description: "摘要（印字どおり。半角カナもそのまま）" },
+        withdrawal: { type: "integer", description: "お支払金額・お引出し金額（円）。なければ0" },
+        deposit: { type: "integer", description: "お預り金額・お預入れ金額（円）。なければ0" },
+        balance: { type: "integer", description: "差引残高（円）。読めなければ0" },
+        balance_visible: { type: "boolean", description: "残高が印字されていて読めたらtrue" },
+      } } },
+    warnings: { type: "array", items: { type: "string" }, description: "読みにくい箇所・不確かな点（日本語）" },
+  },
+};
+function passbookPrompt() {
+  const y = (S.profile.start || todayStr()).slice(0, 4);
+  return `これは日本の銀行・ゆうちょの預金通帳の記帳ページ（またはネットバンキングの入出金明細）です。印字されている取引の行をすべて、上から順に読み取ってください。
+
+- 日付は西暦の YYYY-MM-DD に直してください。通帳の日付は和暦の場合が多く、「08-10-05」「8.10.5」は令和8年10月5日＝2026-10-05 です（令和元年＝2019年）。年が印字されていない行は、直前の行の年を引き継いでください。対象期間はおおむね${y}年前後です。
+- 摘要は印字どおりに書き写してください（半角カナは半角カナのまま、例：ﾈﾝｷﾝ、ATM、ﾃﾞﾝｷ）。
+- 出金（お支払金額・お引出し・払戻）は withdrawal、入金（お預り金額・お預入れ）は deposit に、円単位の整数で入れてください。ない方は0にします。カンマや「円」「*」「¥」は付けません。
+- 残高（差引残高）は balance に入れ、読めた場合は balance_visible を true にします。
+- 「繰越」「前ページより」「合計」「利息計算」などの、取引ではない行は含めないでください。
+- 複数ページある場合は、すべてのページの行をページ順に並べてください。
+- 判読できない数字は推測で埋めず、読めた範囲で入れたうえで、どの行が不確かかを warnings に日本語で書いてください。`;
+}
+let OCRB = [];  // 確認待ちの通帳明細
+async function runPassbookOcr() {
+  const files = Array.from($("#ocrb-file").files || []);
+  if (!S.accounts.length) { alert("先に①で口座を登録してください。"); return; }
+  if (!files.length) { $("#ocrb-status").textContent = "通帳の写真かPDFを選んでください。"; return; }
+  const acctId = $("#ocrb-acct").value;
+  $("#ocrb-run").disabled = true;
+  const warns = [];
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      $("#ocrb-status").innerHTML = `読み取り中…（${i + 1} / ${files.length}：${esc(f.name)}）しばらくお待ちください。`;
+      try {
+        const out = await aiExtract(f, passbookPrompt(), PASSBOOK_SCHEMA);
+        for (const r of out.rows || []) {
+          const date = parseDate(r.date) || "";
+          const dir = r.withdrawal > 0 ? "out" : "in";
+          const amount = Math.abs(r.withdrawal > 0 ? r.withdrawal : r.deposit);
+          OCRB.push({ key: uid(), use: amount > 0 && !!date, date, desc: r.description || "", out: r.withdrawal || 0, in: r.deposit || 0,
+            bal: r.balance_visible ? r.balance : null, file: f.name, acctId, cat: classify(r.description || "", dir) });
+        }
+        (out.warnings || []).forEach(w => warns.push(`${f.name}：${w}`));
+      } catch (e) { warns.push(e.message); }
+    }
+  } finally { $("#ocrb-run").disabled = false; }
+  $("#ocrb-file").value = "";
+  $("#ocrb-status").innerHTML = `読み取りが終わりました（確認待ち ${OCRB.length}行）。` + (warns.length ? `<div class="warn">${warns.map(esc).join("<br>")}</div>` : "");
+  renderOcrb();
+}
+function ocrbChecks() {
+  // 前行の残高＋入金－出金＝残高 の照合（同じファイル内で連続する行）
+  const bad = new Set();
+  for (let i = 1; i < OCRB.length; i++) {
+    const p = OCRB[i - 1], r = OCRB[i];
+    if (p.file !== r.file || p.bal == null || r.bal == null) continue;
+    if (p.bal + (Number(r.in) || 0) - (Number(r.out) || 0) !== r.bal) bad.add(r.key);
+  }
+  return bad;
+}
+function renderOcrb() {
+  $("#ocrb-review").style.display = OCRB.length ? "" : "none";
+  if (!OCRB.length) return;
+  const bad = ocrbChecks();
+  const existing = new Set(S.txns.filter(t => t.source === "bank").map(t => [t.accountId, t.date, t.dir, t.amount].join("|")));
+  $("#ocrb-table").innerHTML = `<tr><th>取込</th><th>日付</th><th>摘要</th><th class="num">出金</th><th class="num">入金</th><th class="num">残高</th><th>区分</th><th>読み取り元</th><th>確認</th></tr>` +
+    OCRB.map(r => {
+      const dir = Number(r.out) > 0 ? "out" : "in", amt = Number(r.out) > 0 ? Number(r.out) : Number(r.in);
+      const dupe = existing.has([r.acctId, r.date, dir, amt].join("|"));
+      const notes = [bad.has(r.key) ? "残高が合いません" : "", dupe ? "取込済みと同じ取引の可能性" : "", !r.date ? "日付が読めません" : ""].filter(Boolean);
+      return `<tr data-k="${r.key}" class="${bad.has(r.key) || !r.date ? "dup" : dupe ? "uncat" : ""}">
+      <td style="text-align:center"><input type="checkbox" data-o="use" ${r.use ? "checked" : ""} style="width:auto"></td>
+      <td><input type="date" data-o="date" value="${r.date}"></td>
+      <td><input data-o="desc" value="${esc(r.desc)}"></td>
+      <td class="num"><input type="number" data-o="out" value="${r.out || ""}" style="text-align:right;width:7em"></td>
+      <td class="num"><input type="number" data-o="in" value="${r.in || ""}" style="text-align:right;width:7em"></td>
+      <td class="num"><input type="number" data-o="bal" value="${r.bal ?? ""}" style="text-align:right;width:8em"></td>
+      <td><select data-o="cat">${catOptions(r.cat, dir)}</select></td>
+      <td class="hint">${esc(r.file)}</td><td class="hint">${notes.map(esc).join("<br>")}</td></tr>`;
+    }).join("");
+}
+function importOcrb() {
+  const bad = ocrbChecks();
+  const existing = new Set(S.txns.map(keyOf));
+  let n = 0, skip = 0;
+  for (const r of OCRB.filter(r => r.use)) {
+    const o = Number(r.out) || 0, i = Number(r.in) || 0;
+    if (!r.date || (!o && !i)) { skip++; continue; }
+    const t = { source: "bank", accountId: r.acctId, date: r.date, desc: r.desc, dir: o ? "out" : "in", amount: o || i, bal: r.bal, cat: r.cat, memo: "" };
+    if (existing.has(keyOf(t))) { skip++; continue; }
+    existing.add(keyOf(t)); addTxn(t); n++;
+  }
+  // 残高が読めていれば、期首残高・期末残高を補う
+  const a = S.accounts.find(x => x.id === OCRB[0]?.acctId);
+  const withBal = OCRB.filter(r => r.use && !bad.has(r.key) && r.bal != null && r.date && (!S.profile.start || r.date >= S.profile.start) && (!S.profile.end || r.date <= S.profile.end))
+    .sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+  if (a && withBal.length) {
+    const f = withBal[0], l = withBal[withBal.length - 1];
+    if (!Number(a.opening)) a.opening = f.bal + (Number(f.out) || 0) - (Number(f.in) || 0);
+    if (a.closing === "" || a.closing == null) { a.closing = l.bal; a.confirmDate = l.date; }
+  }
+  OCRB = []; sortTxns(); save(); renderAll(); renderOcrb();
+  $("#ocrb-status").innerHTML = `<span class="ok">${n}件を取り込みました。</span>${skip ? `（取込済み・金額なしの${skip}件はスキップ）` : ""}　→ ④で区分を確認してください。`;
+}
+
+/* ---- レシート ---- */
+function receiptSchema() {
+  const outCats = S.categories.filter(c => c.kind === "out").map(c => c.id);
+  return {
+    type: "object", additionalProperties: false, required: ["receipts", "warnings"],
+    properties: {
+      receipts: { type: "array", items: { type: "object", additionalProperties: false,
+        required: ["date", "store", "total", "is_refund", "payment_method", "category", "items_summary", "position", "legibility"],
+        properties: {
+          date: { type: "string", description: "西暦の YYYY-MM-DD。読めなければ空文字" },
+          store: { type: "string", description: "店名・発行者名" },
+          total: { type: "integer", description: "支払った合計金額（税込、円）" },
+          is_refund: { type: "boolean", description: "返品・返金のレシートならtrue" },
+          payment_method: { type: "string", enum: ["cash", "credit_card", "electronic_money", "qr_code", "unknown"] },
+          category: { type: "string", enum: outCats },
+          items_summary: { type: "string", description: "主な品目の短い要約（日本語30文字以内）" },
+          position: { type: "string", description: "写真・PDF内の位置（例：1ページ目・左上）" },
+          legibility: { type: "string", enum: ["high", "medium", "low"] },
+        } } },
+      warnings: { type: "array", items: { type: "string" } },
+    },
+  };
+}
+function receiptPrompt() {
+  const cats = S.categories.filter(c => c.kind === "out").map(c => `- ${c.id}：${c.group}／${c.label}`).join("\n");
+  const y = (S.profile.start || todayStr()).slice(0, 4);
+  return `この写真（またはPDF）には、日本のレシートや領収書が1枚、または複数枚写っています。介護をしている家族が、本人（高齢の母）のために支払った買い物や医療費などの記録です。
+写っているレシート・領収書を1枚ずつすべて見つけ、それぞれを receipts の1件として読み取ってください。
+
+- 複数枚が並んでいたり、ページが複数あったりしても、レシートごとに分けてください。1枚のレシートを2件に分けたり、別々のレシートを1件にまとめたりしないでください。同じレシートが2回写っている場合は1件にして、warnings に書いてください。
+- date：レシートの日付を西暦の YYYY-MM-DD で。和暦（令和8年＝2026年）は西暦に直します。年がなければ${y}年前後として推定し、warnings に書いてください。
+- store：店名・病院名・発行者名。
+- total：実際に支払った合計金額（税込）。「お預り」「お釣り」「小計」「ポイント」ではなく「合計」「領収金額」「ご請求額」の金額を使います。
+- payment_method：現金なら cash、クレジットカードなら credit_card、交通系IC・電子マネーなら electronic_money、QRコード決済なら qr_code、分からなければ unknown。
+- category：次の区分から最もふさわしいものを選んでください。
+${cats}
+  （目安：薬局の処方薬・病院は out_iryo、おむつ・介護用品・介護サービスは out_kaigo、施設の利用料は out_shisetsu、食料品・日用品は out_shoku）
+- items_summary：主な品目を日本語30文字以内で（例：「おむつ、お尻ふき」「処方薬」）。
+- position：そのレシートが写真・PDFのどこにあるか（例：「左上」「2ページ目・右」）。
+- legibility：金額と日付がはっきり読めれば high、少し不確かなら medium、ほとんど読めなければ low。
+- 判読できない数字を推測で作らないでください。不確かな点は warnings に日本語で書いてください。レシートが1枚も写っていなければ receipts は空にしてください。`;
+}
+let OCRR = [];
+async function runReceiptOcr() {
+  const files = Array.from($("#ocrr-file").files || []);
+  if (!files.length) { $("#ocrr-status").textContent = "レシートの写真かPDFを選んでください。"; return; }
+  const defMethod = $("#ocrr-method").value;
+  $("#ocrr-run").disabled = true;
+  const warns = []; let found = 0;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      $("#ocrr-status").innerHTML = `読み取り中…（${i + 1} / ${files.length}：${esc(f.name)}）しばらくお待ちください。`;
+      try {
+        const out = await aiExtract(f, receiptPrompt(), receiptSchema());
+        const list = out.receipts || [];
+        found += list.length;
+        if (!list.length) warns.push(`${f.name}：レシートが見つかりませんでした。`);
+        for (const r of list) {
+          const card = r.payment_method === "credit_card";
+          OCRR.push({ key: uid(), use: !card && r.total > 0, date: parseDate(r.date) || "", payee: r.store || "", amount: Math.abs(r.total || 0),
+            refund: !!r.is_refund, method: card ? "card" : defMethod, cat: catById(r.category) ? r.category : "out_sonota",
+            memo: r.items_summary || "", file: f.name, pos: r.position || "", leg: r.legibility, pay: r.payment_method });
+        }
+        (out.warnings || []).forEach(w => warns.push(`${f.name}：${w}`));
+      } catch (e) { warns.push(e.message); }
+    }
+  } finally { $("#ocrr-run").disabled = false; }
+  $("#ocrr-file").value = "";
+  $("#ocrr-status").innerHTML = `読み取りが終わりました（${files.length}ファイルから ${found}枚のレシート）。` + (warns.length ? `<div class="warn">${warns.map(esc).join("<br>")}</div>` : "");
+  renderOcrr();
+}
+function ocrrDupes(r) {
+  const d = Date.parse(r.date);
+  return S.txns.some(t => (t.source === "receipt" || t.source === "card") && t.amount === Number(r.amount) && Math.abs(Date.parse(t.date) - d) <= 86400000);
+}
+const PAY_LABEL = { cash: "現金", credit_card: "クレジットカード", electronic_money: "電子マネー", qr_code: "QR決済", unknown: "不明" };
+function renderOcrr() {
+  $("#ocrr-review").style.display = OCRR.length ? "" : "none";
+  if (!OCRR.length) return;
+  $("#ocrr-table").innerHTML = `<tr><th>取込</th><th>日付</th><th>支払先</th><th class="num">金額</th><th>区分</th><th>支払った人</th><th>メモ（品目）</th><th>読み取り元</th><th>確認</th></tr>` +
+    OCRR.map(r => {
+      const dupe = ocrrDupes(r);
+      const notes = [dupe ? "入力済みと重複の可能性" : "", r.leg === "low" ? "読み取りが不確か" : r.leg === "medium" ? "一部不確か" : "",
+        r.refund ? "返品・返金" : "", !r.date ? "日付が読めません" : "", r.pay ? "支払：" + (PAY_LABEL[r.pay] || r.pay) : ""].filter(Boolean);
+      return `<tr data-k="${r.key}" class="${dupe || !r.date || r.leg === "low" ? "dup" : r.method === "card" ? "transfer" : ""}">
+      <td style="text-align:center"><input type="checkbox" data-o="use" ${r.use ? "checked" : ""} style="width:auto"></td>
+      <td><input type="date" data-o="date" value="${r.date}"></td>
+      <td><input data-o="payee" value="${esc(r.payee)}"></td>
+      <td class="num"><input type="number" data-o="amount" value="${r.amount || ""}" style="text-align:right;width:7em"></td>
+      <td><select data-o="cat">${catOptions(r.cat, "out").replace('<option value="">（未分類）</option>', "")}</select></td>
+      <td><select data-o="method">
+        <option value="cash"${r.method === "cash" ? " selected" : ""}>本人の手元金（現金）</option>
+        <option value="advance"${r.method === "advance" ? " selected" : ""}>後見人等が立替</option>
+        <option value="card"${r.method === "card" ? " selected" : ""}>カード払い（明細で計上）</option></select></td>
+      <td><input data-o="memo" value="${esc(r.memo)}"></td>
+      <td class="hint">${esc(r.file)}${r.pos ? "<br>" + esc(r.pos) : ""}</td><td class="hint">${notes.map(esc).join("<br>")}</td></tr>`;
+    }).join("");
+}
+function importOcrr() {
+  let n = 0, skip = 0;
+  for (const r of OCRR.filter(r => r.use)) {
+    if (!r.date || !Number(r.amount)) { skip++; continue; }
+    if (r.method === "card") { skip++; continue; } // カード払いはカード明細で計上
+    addTxn({ source: "receipt", date: r.date, payee: r.payee, desc: r.payee, dir: r.refund ? "in" : "out", amount: Math.abs(Number(r.amount)),
+             cat: r.cat, method: r.method, memo: [r.memo, `写真：${r.file}${r.pos ? " " + r.pos : ""}`].filter(Boolean).join("／") });
+    n++;
+  }
+  OCRR = []; sortTxns(); renumberDocs(); save(); renderAll(); renderOcrr();
+  $("#ocrr-status").innerHTML = `<span class="ok">${n}枚のレシートを取り込みました。</span>${skip ? `（日付・金額なし／カード払いの${skip}件は取り込んでいません）` : ""}　→ ④で確認できます。`;
+}
+
+function bindAi() {
+  $("#ai-save").onclick = () => {
+    AI.key = $("#ai-key").value.trim(); AI.model = $("#ai-model").value;
+    AI.remember = $("#ai-remember").checked; AI.consent = $("#ai-consent").checked;
+    aiPersist(); renderAiSettings();
+    $("#ai-msg").innerHTML = !AI.key ? '<span class="warn">APIキーを入力してください。</span>' : !AI.consent ? '<span class="warn">送信への同意にチェックが必要です。</span>'
+      : `<span class="ok">保存しました。${AI.remember ? "" : "（APIキーはこのブラウザを閉じると消えます）"}</span>`;
+  };
+  $("#ai-forget").onclick = () => { AI.key = ""; AI.remember = false; aiPersist(); renderAiSettings(); $("#ai-msg").textContent = "保存したAPIキーを削除しました。"; };
+  $("#ocrb-run").onclick = runPassbookOcr;
+  $("#ocrb-import").onclick = importOcrb;
+  $("#ocrb-cancel").onclick = () => { if (confirm("読み取り結果を破棄しますか？")) { OCRB = []; renderOcrb(); } };
+  $("#ocrr-run").onclick = runReceiptOcr;
+  $("#ocrr-import").onclick = importOcrr;
+  $("#ocrr-cancel").onclick = () => { if (confirm("読み取り結果を破棄しますか？")) { OCRR = []; renderOcrr(); } };
+  const edit = (list, rerender) => e => {
+    const tr = e.target.closest("tr[data-k]"); const k = e.target.dataset.o; if (!tr || !k) return;
+    const r = list().find(x => x.key === tr.dataset.k);
+    r[k] = e.target.type === "checkbox" ? e.target.checked : (["out", "in", "bal", "amount"].includes(k) ? (e.target.value === "" ? (k === "bal" ? null : 0) : Number(e.target.value)) : e.target.value);
+    if (k === "method" && r.method === "card") r.use = false;
+    rerender();
+  };
+  $("#ocrb-table").addEventListener("change", edit(() => OCRB, renderOcrb));
+  $("#ocrr-table").addEventListener("change", edit(() => OCRR, renderOcrr));
+}
+
+aiLoad(); load(); bind(); bindAi(); renderAll();
 </script>
 </body>
 </html>
