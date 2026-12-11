@@ -248,12 +248,15 @@
       <label class="f">支払った人（既定）
         <select id="ocrr-method"><option value="cash">本人の手元金（現金）</option><option value="advance">後見人等が立替</option></select>
       </label>
+      <label class="f">カード払いのレシート
+        <select id="ocrr-card" data-p="cardReceipt"><option value="advance">立替として取り込む（家族のカードで支払った）</option><option value="card">取り込まない（本人のカード明細で計上）</option></select>
+      </label>
       <button class="primary" id="ocrr-run">AIで読み取る</button>
     </div>
     <div id="ocrr-status" class="hint"></div>
     <div id="ocrr-review" style="display:none">
       <h3>読み取り結果の確認</h3>
-      <p class="hint">カード払いのレシートは、カード明細と二重になるため最初からチェックを外しています。赤い行は、すでに入力済みのレシートやカード明細と日付・金額が同じもの（重複の可能性）です。</p>
+      <p class="hint">カード払いのレシートは、「カード払いのレシート」の選択に従います。「立替として取り込む」なら支払った人を「後見人等が立替」にしてチェックを付け、「取り込まない」なら本人のカード明細と二重になるためチェックを外します。赤い行は、すでに入力済みのレシートやカード明細と日付・金額が同じもの（重複の可能性）です。</p>
       <div class="scroll" style="max-height:420px"><table class="grid" id="ocrr-table"></table></div>
       <div class="row" style="margin-top:8px">
         <button class="primary" id="ocrr-import">チェックしたレシートを取り込む</button>
@@ -472,7 +475,7 @@ function freshState() {
   return {
     version: 1,
     profile: { honnin: "", sakuseisha: "", kankei: "", sakuseibi: todayStr(), start: "", end: "", court: "", caseNo: "",
-               cashOpening: 0, cashClosingActual: "", cashKanrisha: "" },
+               cashOpening: 0, cashClosingActual: "", cashKanrisha: "", cardReceipt: "card" },
     accounts: [],
     txns: [],
     rules: DEFAULT_RULES.map(([kw, cat]) => ({ kw, cat })),
@@ -1696,12 +1699,14 @@ function receiptSchema() {
 }
 function receiptPrompt() {
   const cats = S.categories.filter(c => c.kind === "out").map(c => `- ${c.id}：${c.group}／${c.label}`).join("\n");
-  const y = (S.profile.start || todayStr()).slice(0, 4);
+  const p = S.profile, ys = (p.start || todayStr()).slice(0, 4), ye = (p.end || p.start || todayStr()).slice(0, 4);
+  const yearHint = p.start && p.end ? `対象期間（${p.start}〜${p.end}）の中で推定してください。曜日が印字されていれば、日付と曜日が合う年を選んでください。推定した場合は warnings に書いてください`
+    : `${ys === ye ? ys : ys + "〜" + ye}年前後として推定し、warnings に書いてください`;
   return `この写真（またはPDF）には、日本のレシートや領収書が1枚、または複数枚写っています。介護をしている家族が、本人（高齢の母）のために支払った買い物や医療費などの記録です。
 写っているレシート・領収書を1枚ずつすべて見つけ、それぞれを receipts の1件として読み取ってください。
 
 - 複数枚が並んでいたり、ページが複数あったりしても、レシートごとに分けてください。1枚のレシートを2件に分けたり、別々のレシートを1件にまとめたりしないでください。同じレシートが2回写っている場合は1件にして、warnings に書いてください。
-- date：レシートの日付を西暦の YYYY-MM-DD で。和暦（令和8年＝2026年）は西暦に直します。年がなければ${y}年前後として推定し、warnings に書いてください。
+- date：レシートの日付を西暦の YYYY-MM-DD で。和暦（令和8年＝2026年）は西暦に直します。年がなければ${yearHint}。
 - store：店名・病院名・発行者名。
 - total：実際に支払った合計金額（税込）。「お預り」「お釣り」「小計」「ポイント」ではなく「合計」「領収金額」「ご請求額」の金額を使います。
 - payment_method：現金なら cash、クレジットカードなら credit_card、交通系IC・電子マネーなら electronic_money、QRコード決済なら qr_code、分からなければ unknown。
@@ -1718,6 +1723,7 @@ async function runReceiptOcr() {
   const files = Array.from($("#ocrr-file").files || []);
   if (!files.length) { $("#ocrr-status").textContent = "レシートの写真かPDFを選んでください。"; return; }
   const defMethod = $("#ocrr-method").value;
+  const cardAsAdvance = $("#ocrr-card").value === "advance"; // 家族のカードで払ったレシートは立替として計上
   $("#ocrr-run").disabled = true;
   const warns = []; let found = 0;
   try {
@@ -1731,9 +1737,9 @@ async function runReceiptOcr() {
         if (!list.length) warns.push(`${f.name}：レシートが見つかりませんでした。`);
         for (const r0 of list) {
           const r = { ...r0, total: num0(r0.total), date: String(r0.date ?? ""), store: String(r0.store ?? ""), items_summary: String(r0.items_summary ?? ""), position: String(r0.position ?? "") };
-          const card = r.payment_method === "credit_card";
+          const card = r.payment_method === "credit_card" && !cardAsAdvance;
           OCRR.push({ key: uid(), use: !card && r.total > 0, date: parseDate(r.date) || "", payee: r.store || "", amount: Math.abs(r.total || 0),
-            refund: !!r.is_refund, method: card ? "card" : defMethod, cat: catById(r.category) ? r.category : "out_sonota",
+            refund: !!r.is_refund, method: card ? "card" : r.payment_method === "credit_card" ? "advance" : defMethod, cat: catById(r.category) ? r.category : "out_sonota",
             memo: r.items_summary || "", file: f.name, pos: r.position || "", leg: r.legibility, pay: r.payment_method });
         }
         (out.warnings || []).forEach(w => warns.push(`${f.name}：${w}`));
@@ -1795,8 +1801,10 @@ function bindAi() {
   const edit = (list, rerender) => e => {
     const tr = e.target.closest("tr[data-k]"); const k = e.target.dataset.o; if (!tr || !k) return;
     const r = list().find(x => x.key === tr.dataset.k);
+    const wasCard = r.method === "card";
     r[k] = e.target.type === "checkbox" ? e.target.checked : (["out", "in", "bal", "amount"].includes(k) ? (e.target.value === "" ? (k === "bal" ? null : 0) : Number(e.target.value)) : e.target.value);
     if (k === "method" && r.method === "card") r.use = false;
+    else if (k === "method" && wasCard) r.use = true; // カード払いを立替・現金に変えたら取込対象に戻す
     rerender();
   };
   $("#ocrb-table").addEventListener("change", edit(() => OCRB, renderOcrb));
