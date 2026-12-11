@@ -71,7 +71,9 @@
   .doc tr.total td { font-weight: bold; background: #f4f4f4; }
   .doc .sec { font-weight: bold; margin: 10px 0 4px; font-size: 13px; }
   .doc .note { font-size: 10.5px; margin: 4px 0; }
-  .doc input.plan { width: 7.5em; text-align: right; border: 1px dashed #999; font-size: 11.5px; font-family: inherit; }
+  .doc .ed { min-height: 1.2em; outline: 1px dashed #999; outline-offset: -1px; font-size: 10.5px; word-break: break-all; }
+  .doc .ed:focus { outline: 2px solid var(--accent); background: #fff; }
+  .doc input.plan { width: 7em; text-align: right; border: 1px dashed #999; font-size: 11.5px; font-family: inherit; }
   .doc .sign { margin-top: 18px; font-size: 12px; text-align: right; line-height: 2; }
   .doc-toolbar { position: sticky; top: 44px; z-index: 4; background: var(--bg); padding: 6px 0; }
 
@@ -85,6 +87,7 @@
     .doc { box-shadow: none; margin: 0; page-break-after: always; }
     .doc.skip { display: none; }
     .doc input.plan { border: none; }
+    .doc .ed { outline: none; }
   }
 </style>
 </head>
@@ -299,9 +302,9 @@
  *  kind: in=収入 / out=支出 / xfer=振替（集計外）
  * ================================================================ */
 const DEFAULT_CATEGORIES = [
-  { id: "in_nenkin",   kind: "in",  group: "年金",       label: "年金（国民年金・厚生年金・共済年金等）" },
+  { id: "in_nenkin",   kind: "in",  group: "年金",       label: "年金（国民年金・厚生年金・共済年金・企業年金等）" },
   { id: "in_kyuyo",    kind: "in",  group: "給与等",     label: "給与・役員報酬等" },
-  { id: "in_fudosan",  kind: "in",  group: "不動産",     label: "賃料収入（家賃・地代等）" },
+  { id: "in_fudosan",  kind: "in",  group: "賃料収入",   label: "賃料収入（家賃・地代等）" },
   { id: "in_rishi",    kind: "in",  group: "その他",     label: "預貯金利息・配当" },
   { id: "in_hoken",    kind: "in",  group: "その他",     label: "保険金・給付金・還付金" },
   { id: "in_sonota",   kind: "in",  group: "その他",     label: "その他の収入" },
@@ -309,20 +312,21 @@ const DEFAULT_CATEGORIES = [
   { id: "out_shoku",   kind: "out", group: "生活費",     label: "食費・日用品" },
   { id: "out_kounetsu",kind: "out", group: "生活費",     label: "電気・ガス・水道代等" },
   { id: "out_tsushin", kind: "out", group: "生活費",     label: "通信費（電話・インターネット等）" },
-  { id: "out_shisetsu",kind: "out", group: "療養費",     label: "施設利用料" },
+  { id: "out_shisetsu",kind: "out", group: "療養費",     label: "施設費" },
   { id: "out_iryo",    kind: "out", group: "療養費",     label: "入院費・医療費・薬代" },
-  { id: "out_kaigo",   kind: "out", group: "療養費",     label: "介護サービス利用料・介護用品" },
-  { id: "out_yachin",  kind: "out", group: "住居費",     label: "家賃・地代" },
-  { id: "out_kanri",   kind: "out", group: "住居費",     label: "管理費・修繕費等" },
+  { id: "out_kaigo",   kind: "out", group: "療養費",     label: "介護サービス費・介護用品" },
+  { id: "out_yachin",  kind: "out", group: "住居費",     label: "家賃" },
+  { id: "out_chidai",  kind: "out", group: "住居費",     label: "地代" },
+  { id: "out_kanri",   kind: "out", group: "住居費",     label: "管理費等" },
   { id: "out_kotei",   kind: "out", group: "税金",       label: "固定資産税" },
   { id: "out_jumin",   kind: "out", group: "税金",       label: "住民税" },
   { id: "out_shotoku", kind: "out", group: "税金",       label: "所得税" },
-  { id: "out_kenpo",   kind: "out", group: "保険料",     label: "国民健康保険料・後期高齢者医療保険料" },
+  { id: "out_kenpo",   kind: "out", group: "保険料",     label: "国民健康保険料（後期高齢者医療保険料）" },
   { id: "out_kaigohok",kind: "out", group: "保険料",     label: "介護保険料" },
-  { id: "out_seiho",   kind: "out", group: "保険料",     label: "生命保険料・損害保険料" },
-  { id: "out_kozukai", kind: "out", group: "その他",     label: "こづかい" },
+  { id: "out_seiho",   kind: "out", group: "保険料",     label: "生命（損害）保険料" },
   { id: "out_hensai",  kind: "out", group: "その他",     label: "負債の返済" },
-  { id: "out_sonota",  kind: "out", group: "その他",     label: "その他の支出" },
+  { id: "out_kozukai", kind: "out", group: "その他",     label: "こづかい" },
+  { id: "out_sonota",  kind: "out", group: "その他",     label: "その他" },
 
   { id: "x_atm",       kind: "xfer", group: "振替", label: "振替：現金引出（預金→手元現金）" },
   { id: "x_azuke",     kind: "xfer", group: "振替", label: "振替：現金預入（手元現金→預金）" },
@@ -331,7 +335,7 @@ const DEFAULT_CATEGORIES = [
   { id: "x_tatekae",   kind: "xfer", group: "振替", label: "振替：立替金の精算（後見人等への返金）" },
 ];
 const OUT_GROUPS = ["生活費", "療養費", "住居費", "税金", "保険料", "その他"];
-const IN_GROUPS = ["年金", "給与等", "不動産", "その他"];
+const IN_GROUPS = ["年金", "給与等", "賃料収入", "その他"];
 
 const DEFAULT_RULES = [
   ["ネンキン", "in_nenkin"], ["年金", "in_nenkin"], ["コウセイ", "in_nenkin"], ["ｺｸﾐﾝﾈﾝｷﾝ", "in_nenkin"],
@@ -348,7 +352,7 @@ const DEFAULT_RULES = [
   ["ビョウイン", "out_iryo"], ["病院", "out_iryo"], ["クリニック", "out_iryo"], ["医院", "out_iryo"], ["薬局", "out_iryo"], ["ヤッキョク", "out_iryo"], ["歯科", "out_iryo"], ["調剤", "out_iryo"],
   ["コテイシサン", "out_kotei"], ["固定資産", "out_kotei"], ["ジュウミン", "out_jumin"], ["住民税", "out_jumin"], ["市県民税", "out_jumin"], ["ショトクゼイ", "out_shotoku"],
   ["セイメイ", "out_seiho"], ["生命", "out_seiho"], ["カサイ", "out_seiho"], ["損保", "out_seiho"], ["共済", "out_seiho"],
-  ["ヤチン", "out_yachin"], ["家賃", "out_yachin"], ["カンリヒ", "out_kanri"], ["管理費", "out_kanri"],
+  ["ヤチン", "out_yachin"], ["家賃", "out_yachin"], ["チダイ", "out_chidai"], ["地代", "out_chidai"], ["カンリヒ", "out_kanri"], ["管理費", "out_kanri"],
   ["スーパー", "out_shoku"], ["ｽｰﾊﾟｰ", "out_shoku"], ["イオン", "out_shoku"], ["イトーヨーカドー", "out_shoku"], ["セブン", "out_shoku"], ["ローソン", "out_shoku"], ["ファミリーマート", "out_shoku"], ["ドラッグ", "out_shoku"], ["生協", "out_shoku"], ["コープ", "out_shoku"],
 ];
 
@@ -381,8 +385,10 @@ function migrate(s) {
   s.accounts = s.accounts || []; s.txns = s.txns || [];
   s.rules = s.rules || f.rules; s.planOverride = s.planOverride || {};
   // 既定区分の追加分を補う（名称変更は保持）
-  const have = new Set((s.categories || []).map(c => c.id));
-  s.categories = (s.categories || []).concat(f.categories.filter(c => !have.has(c.id)));
+  // 既定の区分は種類・グループ・並び順を最新の書式に合わせ、名称の変更だけ保持する
+  const old = new Map((s.categories || []).map(c => [c.id, c]));
+  s.categories = f.categories.map(c => old.has(c.id) ? { ...c, label: old.get(c.id).label } : c)
+    .concat((s.categories || []).filter(c => !f.categories.some(d => d.id === c.id)));
   s.seq = s.seq || (s.txns.length + 1);
   return s;
 }
@@ -782,47 +788,94 @@ function planValue(sm, c) {
   if (o !== undefined && o !== "") return Number(o);
   return sm.months > 0 ? Math.round(sm.byCat[c.id] / sm.months) : 0;
 }
+/* ---- 全国統一書式（令和7年4月版）に合わせた収支予定表・財産目録 ---- */
+function formHeader(title) {
+  const p = S.profile;
+  const cn = p.caseNo ? esc(p.caseNo) : "令和　　年（家）第　　　　　号";
+  return `<div class="meta"><div>事件番号　${cn}</div><div class="r">【本人氏名：${esc(p.honnin) || "　　　　　　　　"}】</div></div>
+  <h1>${title}</h1>
+  <div class="meta"><div></div><div class="r">${jpDate(p.sakuseibi)}　作成者氏名　${esc(p.sakuseisha) || "　　　　　　　　"}　　印</div></div>`;
+}
+function ovr(key) { const v = S.planOverride[key]; return v === undefined || v === null || v === "" ? null : v; }
+function acctShort(a) { return a ? `${a.bank || ""}${a.number ? "（" + a.number + "）" : ""}` : ""; }
+function rowInfo(sm, catId) {
+  const tx = sm.per.filter(t => t.cat === catId);
+  if (!tx.length) return { name: "", freq: "", hasDoc: false };
+  const sums = {};
+  for (const t of tx) { const k = (t.source === "receipt" ? t.payee : t.desc) || ""; if (k) sums[k] = (sums[k] || 0) + t.amount; }
+  const names = Object.keys(sums).sort((a, b) => sums[b] - sums[a]);
+  let name = names.slice(0, 2).join("、") + (names.length > 2 ? " 他" : "");
+  const via = [...new Set(tx.map(t => t.source === "bank" ? acctShort(S.accounts.find(a => a.id === t.accountId))
+    : t.source === "card" ? (t.cardName || "カード") : t.method === "advance" ? "立替" : "現金"))];
+  const months = new Set(tx.map(t => t.date.slice(0, 7))).size;
+  const n = Math.round(sm.months);
+  let freq;
+  if (n >= 2 && months >= n) freq = "毎月";
+  else if (n >= 4 && Math.abs(months * 2 - n) <= 1) freq = "2か月ごと";
+  else if (months === 1 && tx.length === 1) freq = n >= 12 ? "年1回" : "期間中1回";
+  else freq = `期間中${tx.length}回`;
+  return { name, freq: `${via.join("・")}・${freq}`, hasDoc: tx.some(t => t.docNo) };
+}
 function docYotei(sm) {
   const cats = k => S.categories.filter(c => c.kind === k);
+  let no = 0;
+  const cell = (key, val) => `<div class="ed" contenteditable="true" data-plan-text="${key}">${esc(val)}</div>`;
   const rowsFor = (kind, groups) => groups.map(g => {
     const cs = cats(kind).filter(c => c.group === g);
-    return cs.map((c, i) => `<tr>${i === 0 ? `<td class="grp" rowspan="${cs.length}">${g}</td>` : ""}
-      <td>${esc(c.label.replace(/（.*?）/, ""))}</td>
-      <td class="num"><input class="plan noprint-border" data-plan="${c.id}" value="${yen(planValue(sm, c))}"></td>
-      <td class="num">${yen(sm.byCat[c.id]) || ""}</td>
-      <td>${docNosFor(sm, c.id)}</td></tr>`).join("");
+    return cs.map((c, i) => {
+      no++;
+      const info = rowInfo(sm, c.id);
+      const amt = planValue(sm, c);
+      return `<tr><td class="num">${no}</td><td style="text-align:center">${info.hasDoc ? "☑" : "□"}</td>
+      ${i === 0 ? `<td class="grp" rowspan="${cs.length}">${esc(g)}</td>` : ""}
+      <td>${esc(c.label)}</td>
+      <td>${cell(c.id + ":name", ovr(c.id + ":name") ?? info.name)}</td>
+      <td class="num"><input class="plan" data-plan="${c.id}" value="${amt ? yen(amt) : ""}"></td>
+      <td>${cell(c.id + ":freq", ovr(c.id + ":freq") ?? info.freq)}</td></tr>`;
+    }).join("");
   }).join("");
   const sumIn = cats("in").reduce((s, c) => s + planValue(sm, c), 0);
   const sumOut = cats("out").reduce((s, c) => s + planValue(sm, c), 0);
+  const inRows = rowsFor("in", IN_GROUPS), outRows = rowsFor("out", OUT_GROUPS);
   return `<div class="doc" data-doc="yotei">
-    ${headerBlock("収支予定表")}
-    <p class="note">本人の収入及び支出について、1か月あたりの金額（月額）を記載しています。月額は ${periodText()}（約${sm.months.toFixed(1)}か月）の実績の月平均を基に算出しました。${S.profile.start ? "" : "（対象期間が未設定のため、明細の最初と最後の日付から計算）"}</p>
+    ${formHeader("収支予定表")}
+    <p class="note">以下の収支について記載し、資料がある場合には、「資料」欄の□にチェックを付し、当該資料の写しを添付してください。収支予定表との対応関係がわかるように、資料の写しには対応する番号を右上に付してください。</p>
     <div class="sec">1　本人の定期的な収入</div>
-    <table><tr><th style="width:4.5em">種別</th><th>名称・内容</th><th style="width:8em">月額（円）</th><th style="width:8em">期間実績（円）</th><th style="width:9em">資料番号</th></tr>
-      ${rowsFor("in", IN_GROUPS)}
-      <tr class="total"><td colspan="2">収入合計　①</td><td class="num">${yen(sumIn)}</td><td class="num">${yen(sm.inc)}</td><td></td></tr></table>
+    <table><tr><th style="width:2.5em">No.</th><th style="width:2.5em">資料</th><th style="width:5.5em">種別</th><th>内容</th><th>名称・支給者等</th><th style="width:7.5em">月額（円）</th><th>入金先通帳・頻度等</th></tr>
+      ${inRows}
+      <tr class="total"><td colspan="5">収入合計　①</td><td class="num">${yen(sumIn)}</td><td></td></tr></table>
     <div class="sec">2　本人の定期的な支出</div>
-    <table><tr><th style="width:4.5em">品目</th><th>内容</th><th style="width:8em">月額（円）</th><th style="width:8em">期間実績（円）</th><th style="width:9em">資料番号</th></tr>
-      ${rowsFor("out", OUT_GROUPS)}
-      <tr class="total"><td colspan="2">支出合計　②</td><td class="num">${yen(sumOut)}</td><td class="num">${yen(sm.exp)}</td><td></td></tr></table>
-    <table><tr class="total"><td>収支（①－②）　月額</td><td class="num" style="width:8em">${yen(sumIn - sumOut)}</td><td>年額換算</td><td class="num" style="width:8em">${yen((sumIn - sumOut) * 12)}</td></tr></table>
-    <p class="note">※ 年金は2か月ごとに支給されるため、1か月あたりに換算しています。※ 資料番号は「収支明細書」および添付の領収書・通帳写し等の番号です。${Object.keys(S.planOverride).some(k => S.planOverride[k] !== "" && S.planOverride[k] != null) ? "<br>※ 一部の月額は、今後の見込みを踏まえて実績の月平均から修正しています。" : ""}</p>
+    <table><tr><th style="width:2.5em">No.</th><th style="width:2.5em">資料</th><th style="width:4.5em">品目</th><th>内容</th><th>支払先等</th><th style="width:7.5em">月額（円）</th><th>引落通帳・頻度等</th></tr>
+      ${outRows}
+      <tr class="total"><td colspan="5">支出合計　②</td><td class="num">${yen(sumOut)}</td><td></td></tr></table>
+    <table><tr class="total"><td>収支（①－②）　月額</td><td class="num" style="width:8em">${yen(sumIn - sumOut)}</td><td>年額（×12）</td><td class="num" style="width:8em">${yen((sumIn - sumOut) * 12)}</td></tr></table>
+    <p class="note">※ 月額は、${periodText()}（約${sm.months.toFixed(1)}か月）の実績の月平均です。年金など2か月ごと・年1回の収支は1か月あたりに按分しています。${Object.keys(S.planOverride).some(k => !k.includes(":") && ovr(k) !== null) ? "一部の月額は今後の見込みを踏まえて修正しています。" : ""}</p>
   </div>`;
 }
 function docMokuroku(sm) {
   const p = S.profile;
   const total = sm.accts.reduce((s, a) => s + (a.actual ?? a.calc), 0);
   const cash = sm.cashActual ?? sm.cashCalc;
+  const blank = '<span class="hint noprint">（裁判所の書式に記入）</span>';
   return `<div class="doc" data-doc="mokuroku">
-    ${headerBlock("財産目録")}
-    <p class="note">（${jpDate(p.end || p.sakuseibi)} 現在）　※ 預貯金・現金の部分です。不動産・保険・有価証券等は、裁判所の財産目録書式の該当欄に別途記入してください。</p>
+    ${formHeader("財産目録")}
+    <p class="note">（${jpDate(p.end || p.sakuseibi)} 現在）</p>
+    <div class="sec">財産の概要</div>
+    <table><tr><th>財産の種類</th><th style="width:9em">金額（円）</th><th>備考</th></tr>
+      <tr><td>1　預貯金・現金</td><td class="num">${yen(total + cash)}</td><td></td></tr>
+      <tr><td>2　有価証券等（株式、投資信託、国債など）</td><td></td><td>${blank}</td></tr>
+      <tr><td>3　不動産（土地・建物）</td><td></td><td>${blank}</td></tr>
+      <tr><td>4　保険契約（本人が契約者又は受取人）</td><td></td><td>${blank}</td></tr>
+      <tr><td>5　その他の資産</td><td></td><td>${blank}</td></tr>
+      <tr><td>6　負債</td><td></td><td>${blank}</td></tr></table>
     <div class="sec">1　預貯金・現金</div>
-    <table><tr><th>金融機関の名称</th><th>支店名</th><th>口座種別</th><th>口座番号</th><th style="width:8.5em">残高（円）</th><th>最終確認日</th><th>管理者</th></tr>
-      ${sm.accts.map(a => `<tr><td>${esc(a.bank)}</td><td>${esc(a.branch)}</td><td>${esc(a.type)}</td><td>${esc(a.number)}</td>
-        <td class="num">${yen(a.actual ?? a.calc)}</td><td>${a.confirmDate ? jpDate(a.confirmDate) : ""}</td><td>${esc(a.kanrisha)}</td></tr>`).join("")}
-      <tr><td colspan="4">現金（手元保管分）</td><td class="num">${yen(cash)}</td><td>${p.end ? jpDate(p.end) : ""}</td><td>${esc(p.cashKanrisha)}</td></tr>
-      <tr class="total"><td colspan="4">合　計</td><td class="num">${yen(total + cash)}</td><td colspan="2"></td></tr></table>
-    <p class="note">※ 残高は通帳の記帳による額（未入力の場合は期首残高と明細からの計算額）です。通帳の写し（表紙・見開き1ページ目・直近の記帳部分）を添付してください。</p>
+    <p class="note">預貯金について記載し、資料がある場合には「資料」欄の□にチェックを付し、通帳の写し（表紙・見開き1ページ目・直近の記帳部分）を添付してください。資料の写しには対応する番号を右上に付してください。</p>
+    <table><tr><th style="width:2.5em">No.</th><th>金融機関の名称</th><th>支店名</th><th>口座種別</th><th>口座番号</th><th>最終確認日</th><th style="width:8.5em">残高（円）</th><th>管理者</th><th style="width:2.5em">資料</th></tr>
+      ${sm.accts.map((a, i) => `<tr><td class="num">${i + 1}</td><td>${esc(a.bank)}</td><td>${esc(a.branch)}</td><td>${esc(a.type)}</td><td>${esc(a.number)}</td>
+        <td>${a.confirmDate ? jpDate(a.confirmDate) : ""}</td><td class="num">${yen(a.actual ?? a.calc)}</td><td>${esc(a.kanrisha)}</td><td style="text-align:center">☑</td></tr>`).join("")}
+      <tr><td class="num">${sm.accts.length + 1}</td><td colspan="4">現金</td><td>${p.end ? jpDate(p.end) : ""}</td><td class="num">${yen(cash)}</td><td>${esc(p.cashKanrisha)}</td><td style="text-align:center">□</td></tr>
+      <tr class="total"><td colspan="6">合　計</td><td class="num">${yen(total + cash)}</td><td colspan="2"></td></tr></table>
+    <p class="note">※ 残高は通帳の記帳による額です（期末残高が未入力の口座は、期首残高と取込明細からの計算額）。</p>
   </div>`;
 }
 function docJokyo(sm) {
@@ -1109,6 +1162,10 @@ function bind() {
   $("#docs").addEventListener("change", e => {
     const id = e.target.dataset.plan; if (!id) return;
     S.planOverride[id] = e.target.value === "" ? "" : parseAmount(e.target.value); save(); renderReport();
+  });
+  $("#docs").addEventListener("focusout", e => {
+    const key = e.target.dataset && e.target.dataset.planText; if (!key) return;
+    S.planOverride[key] = e.target.textContent.trim(); save();
   });
   $("#rep-print").onclick = () => { renderReport(); $("#t-report").classList.add("printing"); window.print(); $("#t-report").classList.remove("printing"); };
   $("#rep-xls").onclick = exportXls;
