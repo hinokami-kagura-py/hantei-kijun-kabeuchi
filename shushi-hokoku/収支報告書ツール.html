@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>任意後見 収支報告書作成ツール</title>
+<style>
+  :root {
+    --ink: #1f2328; --sub: #57606a; --line: #d0d7de; --bg: #f6f8fa;
+    --accent: #0b5cad; --in: #116329; --out: #a40e26; --warn: #9a6700;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+         color: var(--ink); background: var(--bg); font-size: 14px; line-height: 1.6; }
+  header.app { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 20px; }
+  header.app h1 { margin: 0; font-size: 18px; }
+  header.app p { margin: 2px 0 0; color: var(--sub); font-size: 12px; }
+  nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 20px 0; background: #fff;
+             border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  nav.tabs button { border: 1px solid var(--line); border-bottom: none; background: var(--bg);
+             padding: 8px 14px; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 14px; }
+  nav.tabs button.active { background: #fff; font-weight: bold; color: var(--accent);
+             position: relative; top: 1px; }
+  main { padding: 16px 20px 60px; max-width: 1200px; }
+  section.tab { display: none; }
+  section.tab.active { display: block; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 16px; margin: 0 0 8px; }
+  .card h3 { font-size: 14px; margin: 12px 0 6px; }
+  .hint { color: var(--sub); font-size: 12px; }
+  .warn { color: var(--warn); }
+  .err { color: var(--out); }
+  .ok { color: var(--in); }
+  label.f { display: inline-flex; flex-direction: column; margin: 0 12px 8px 0; font-size: 12px; color: var(--sub); }
+  label.f input, label.f select { font-size: 14px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; min-width: 120px; }
+  input, select, button, textarea { font-family: inherit; }
+  button { font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.danger { color: var(--out); }
+  button.small { padding: 2px 8px; font-size: 12px; }
+  table.grid { border-collapse: collapse; width: 100%; background: #fff; }
+  table.grid th, table.grid td { border: 1px solid var(--line); padding: 4px 6px; font-size: 13px; vertical-align: middle; }
+  table.grid th { background: var(--bg); font-weight: 600; white-space: nowrap; }
+  table.grid td.num, table.grid th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.grid input, table.grid select { font-size: 13px; padding: 2px 4px; border: 1px solid transparent; background: transparent; width: 100%; }
+  table.grid input:hover, table.grid select:hover, table.grid input:focus, table.grid select:focus { border-color: var(--line); background: #fff; }
+  table.grid tr.uncat td { background: #fff8c5; }
+  table.grid tr.transfer td { color: var(--sub); }
+  table.grid tr.dup td { background: #ffebe9; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .scroll { max-height: 520px; overflow: auto; border: 1px solid var(--line); }
+  button.small, .pill { white-space: nowrap; }
+  .pill { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 11px; background: var(--bg); border: 1px solid var(--line); }
+  .pill.in { color: var(--in); } .pill.out { color: var(--out); }
+  .steps { margin: 0; padding-left: 20px; }
+  .kpi { display: flex; gap: 12px; flex-wrap: wrap; }
+  .kpi div { background: var(--bg); border-radius: 6px; padding: 8px 12px; min-width: 150px; }
+  .kpi b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+
+  /* ===== 帳票（A4） ===== */
+  .doc { background: #fff; width: 210mm; min-height: 297mm; padding: 14mm 14mm; margin: 0 auto 16px;
+         box-shadow: 0 1px 4px rgba(0,0,0,.15); font-family: "Hiragino Mincho ProN", "Yu Mincho", "MS Mincho", serif; color: #000; }
+  .doc h1 { text-align: center; font-size: 20px; letter-spacing: .4em; margin: 0 0 10px; }
+  .doc .meta { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 8px; gap: 8px; }
+  .doc .meta .r { text-align: right; }
+  .doc table { border-collapse: collapse; width: 100%; font-size: 11.5px; margin-bottom: 8px; }
+  .doc th, .doc td { border: 1px solid #000; padding: 3px 5px; }
+  .doc th { background: #eee; font-weight: normal; }
+  .doc td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .doc td.grp { text-align: center; width: 4.5em; }
+  .doc tr.total td { font-weight: bold; background: #f4f4f4; }
+  .doc .sec { font-weight: bold; margin: 10px 0 4px; font-size: 13px; }
+  .doc .note { font-size: 10.5px; margin: 4px 0; }
+  .doc input.plan { width: 7.5em; text-align: right; border: 1px dashed #999; font-size: 11.5px; font-family: inherit; }
+  .doc .sign { margin-top: 18px; font-size: 12px; text-align: right; line-height: 2; }
+  .doc-toolbar { position: sticky; top: 44px; z-index: 4; background: var(--bg); padding: 6px 0; }
+
+  @media print {
+    @page { size: A4; margin: 0; }
+    body { background: #fff; }
+    header.app, nav.tabs, .noprint, .doc-toolbar { display: none !important; }
+    main { padding: 0; max-width: none; }
+    section.tab { display: none !important; }
+    section.tab.printing { display: block !important; }
+    .doc { box-shadow: none; margin: 0; page-break-after: always; }
+    .doc.skip { display: none; }
+    .doc input.plan { border: none; }
+  }
+</style>
+</head>
+<body>
+<header class="app">
+  <h1>任意後見 収支報告書作成ツール</h1>
+  <p>通帳・カード明細・レシートから、家庭裁判所提出用の「収支予定表」「財産目録（預貯金・現金）」と、選任後の「収支状況報告書」を作成します。データはこのブラウザ内だけに保存され、外部には送信されません。</p>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-tab="t-basic" class="active">① 基本情報・口座</button>
+  <button data-tab="t-import">② 通帳・カード取込</button>
+  <button data-tab="t-receipt">③ レシート入力</button>
+  <button data-tab="t-list">④ 明細の確認・分類</button>
+  <button data-tab="t-report">⑤ 帳票の出力</button>
+  <button data-tab="t-settings">⑥ 設定・バックアップ</button>
+</nav>
+<main>
+
+<!-- ① 基本情報 -->
+<section class="tab active" id="t-basic">
+  <div class="card">
+    <h2>使い方の流れ</h2>
+    <ol class="steps">
+      <li>このタブで「本人（お母様）」「作成者」「対象期間」「口座（通帳）」と「期首の残高」を入力します。</li>
+      <li>②で通帳のCSV（ネットバンキングからダウンロードしたもの）やカード明細のCSVを取り込みます。CSVがない通帳は②の下の「通帳の手入力」で入力します。</li>
+      <li>③で現金払いのレシート・領収書を入力します（資料番号が自動で付くので、レシートの裏に同じ番号を書いておくと提出時に便利です）。</li>
+      <li>④で各明細の「区分」を確認します。黄色の行は未分類です。カード代金の口座引落やATM引出しは「振替（集計外）」にすると二重計上を防げます。</li>
+      <li>⑤で帳票を確認し、「印刷／PDF保存」または「Excel出力」します。</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h2>基本情報</h2>
+    <div class="row">
+      <label class="f">本人（被後見人）氏名<input id="p-honnin" data-p="honnin" placeholder="例）後見 花子"></label>
+      <label class="f">作成者氏名（任意後見受任者等）<input id="p-sakusei" data-p="sakuseisha" placeholder="例）後見 太郎"></label>
+      <label class="f">本人との関係<input data-p="kankei" placeholder="例）長男"></label>
+      <label class="f">作成日<input type="date" data-p="sakuseibi"></label>
+    </div>
+    <div class="row">
+      <label class="f">対象期間（開始）<input type="date" data-p="start"></label>
+      <label class="f">対象期間（終了）<input type="date" data-p="end"></label>
+      <label class="f">提出先<input data-p="court" placeholder="例）東京家庭裁判所 御中"></label>
+      <label class="f">事件番号（選任後の報告時）<input data-p="caseNo" placeholder="例）令和9年（家）第○○号"></label>
+    </div>
+    <p class="hint">申立て時の収支予定表は、通常、直近数か月〜1年程度の実績から「1か月あたりの金額」を出して記入します。対象期間の月数で割った月平均が自動計算されます（⑤の画面で金額は手直しできます）。</p>
+  </div>
+  <div class="card">
+    <h2>口座（通帳）</h2>
+    <p class="hint">「期首残高」は対象期間開始日の前日時点の残高です（通帳の記帳から確認）。「期末残高（通帳）」を入れると、計算上の残高との突合（ズレの確認）ができます。</p>
+    <table class="grid" id="acct-table">
+      <thead><tr><th>金融機関名</th><th>支店名</th><th>種別</th><th>口座番号</th><th class="num">期首残高</th><th class="num">期末残高（通帳）</th><th>最終確認日</th><th>管理者</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="row" style="margin-top:8px"><button id="add-acct">＋ 口座を追加</button></div>
+    <h3>手元現金</h3>
+    <div class="row">
+      <label class="f">期首の手元現金<input type="number" data-p="cashOpening" value="0"></label>
+      <label class="f">期末の手元現金（実際に数えた額）<input type="number" data-p="cashClosingActual" placeholder="空欄可"></label>
+      <label class="f">現金の管理者<input data-p="cashKanrisha" placeholder="例）後見 太郎"></label>
+    </div>
+  </div>
+</section>
+
+<!-- ② 取込 -->
+<section class="tab" id="t-import">
+  <div class="card">
+    <h2>CSVファイルの取込（通帳・カード明細）</h2>
+    <p class="hint">ネットバンキングやカード会社のサイトからダウンロードしたCSVを選びます（Shift_JIS / UTF-8 どちらも可）。列の対応は自動で推測しますが、違っていたら選び直してください。</p>
+    <div class="row">
+      <label class="f">種類
+        <select id="imp-kind">
+          <option value="bank">通帳（預金口座）</option>
+          <option value="card">クレジットカード明細</option>
+        </select>
+      </label>
+      <label class="f" id="imp-acct-wrap">取込先の口座<select id="imp-acct"></select></label>
+      <label class="f" id="imp-cardname-wrap" style="display:none">カード名<input id="imp-cardname" placeholder="例）○○カード"></label>
+      <label class="f">CSVファイル<input type="file" id="imp-file" accept=".csv,.txt,text/csv"></label>
+    </div>
+    <div id="imp-map" style="display:none">
+      <h3>列の対応</h3>
+      <div class="row" id="imp-map-fields"></div>
+      <div class="row">
+        <label class="f">見出し行<select id="imp-header-row"></select></label>
+        <label class="f" id="imp-sign-wrap">金額の符号（1列のみの場合）
+          <select id="imp-sign"><option value="minusOut">マイナス＝出金</option><option value="minusIn">マイナス＝入金（返金）</option></select>
+        </label>
+      </div>
+      <h3>プレビュー（先頭10件）</h3>
+      <div class="scroll" style="max-height:260px"><table class="grid" id="imp-preview"></table></div>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="imp-do">この内容で取り込む</button>
+        <span id="imp-msg" class="hint"></span>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>通帳の手入力（CSVがない場合）</h2>
+    <p class="hint">通帳を見ながら1行ずつ入力します。Enterキーで次の行へ進めます。</p>
+    <div class="row">
+      <label class="f">口座<select id="man-acct"></select></label>
+      <label class="f">日付<input type="date" id="man-date"></label>
+      <label class="f">摘要<input id="man-desc" placeholder="例）ネンキン / ATM / デンキ"></label>
+      <label class="f">お支払金額（出金）<input type="number" id="man-out"></label>
+      <label class="f">お預り金額（入金）<input type="number" id="man-in"></label>
+      <button class="primary" id="man-add">追加</button>
+    </div>
+    <span id="man-msg" class="hint"></span>
+  </div>
+</section>
+
+<!-- ③ レシート -->
+<section class="tab" id="t-receipt">
+  <div class="card">
+    <h2>レシート・領収書の入力</h2>
+    <p class="hint">お母様のお金から支払ったもののみ入力します。<b>カードで払ったレシートは、カード明細と二重になるため入力不要</b>です（入力した場合は④で重複の候補として赤く表示されます）。後見人等が立て替えた場合は支払方法を「立替」にしてください。</p>
+    <div class="row">
+      <label class="f">日付<input type="date" id="rc-date"></label>
+      <label class="f">支払先（店名など）<input id="rc-payee" list="payee-list" placeholder="例）○○薬局"></label>
+      <label class="f">金額<input type="number" id="rc-amount"></label>
+      <label class="f">区分<select id="rc-cat"></select></label>
+      <label class="f">支払方法
+        <select id="rc-method">
+          <option value="cash">現金（本人の手元金）</option>
+          <option value="advance">立替（後見人等が立替）</option>
+        </select>
+      </label>
+      <label class="f">メモ<input id="rc-memo" placeholder="例）おむつ・介護用品"></label>
+      <button class="primary" id="rc-add">追加</button>
+    </div>
+    <datalist id="payee-list"></datalist>
+    <span id="rc-msg" class="hint"></span>
+    <h3>最近入力したレシート</h3>
+    <div class="scroll" style="max-height:360px"><table class="grid" id="rc-recent"></table></div>
+  </div>
+</section>
+
+<!-- ④ 明細 -->
+<section class="tab" id="t-list">
+  <div class="card">
+    <h2>明細の確認・分類</h2>
+    <div class="kpi" id="kpi"></div>
+    <div class="row" style="margin:10px 0">
+      <label class="f">表示<select id="flt-src">
+        <option value="">すべて</option><option value="bank">通帳</option><option value="card">カード</option>
+        <option value="receipt">レシート</option><option value="uncat">未分類のみ</option><option value="dup">重複候補のみ</option>
+      </select></label>
+      <label class="f">検索<input id="flt-q" placeholder="摘要・支払先"></label>
+      <button id="auto-cat">自動分類をやり直す（未分類のみ）</button>
+      <button id="renumber">資料番号を振り直す</button>
+    </div>
+    <p class="hint">区分を変更すると、同じ摘要の他の明細にも適用するか確認します（ルールとして保存され、次回以降の取込でも自動分類されます）。</p>
+    <div class="scroll"><table class="grid" id="tx-table"></table></div>
+  </div>
+</section>
+
+<!-- ⑤ 帳票 -->
+<section class="tab" id="t-report">
+  <div class="doc-toolbar noprint">
+    <div class="row">
+      <label class="f">出力する帳票
+        <select id="rep-which">
+          <option value="all">すべて</option>
+          <option value="yotei">収支予定表（申立て用）</option>
+          <option value="mokuroku">財産目録（預貯金・現金）</option>
+          <option value="jokyo">収支状況報告書（期間実績）</option>
+          <option value="meisai">収支明細書（資料番号つき）</option>
+        </select>
+      </label>
+      <button class="primary" id="rep-print">印刷／PDF保存</button>
+      <button id="rep-xls">Excel出力（.xls）</button>
+      <button id="rep-csv">明細CSV出力</button>
+      <span id="rep-check" class="hint"></span>
+    </div>
+  </div>
+  <div id="docs"></div>
+</section>
+
+<!-- ⑥ 設定 -->
+<section class="tab" id="t-settings">
+  <div class="card">
+    <h2>バックアップ</h2>
+    <p class="hint">データはこのブラウザに自動保存されます。パソコンの買い替えやブラウザのデータ削除に備え、定期的にバックアップファイルを保存してください（ファイルには個人情報が含まれます。取扱いに注意してください）。</p>
+    <div class="row">
+      <button class="primary" id="bk-save">バックアップを保存（.json）</button>
+      <label class="f">バックアップから復元<input type="file" id="bk-load" accept=".json"></label>
+      <button id="bk-sample">サンプルデータを読み込む</button>
+      <button class="danger" id="bk-clear">すべてのデータを消去</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>自動分類ルール</h2>
+    <p class="hint">摘要や店名に「キーワード」が含まれると、その区分に自動分類します（上から順に判定、大文字・小文字・全角半角は区別しません）。</p>
+    <div class="scroll" style="max-height:400px"><table class="grid" id="rule-table"></table></div>
+    <div class="row" style="margin-top:8px">
+      <input id="rule-kw" placeholder="キーワード"><select id="rule-cat"></select>
+      <button id="rule-add">ルールを追加</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>区分（帳票の項目）</h2>
+    <p class="hint">家庭裁判所の書式（収支予定表）の項目に沿っています。申立先の裁判所の書式と項目名が違う場合は、ここで名称を変更できます。</p>
+    <table class="grid" id="cat-table"></table>
+  </div>
+</section>
+</main>
+
+<script>
+"use strict";
+/* ================================================================
+ *  区分の定義（家庭裁判所「収支予定表」の項目に準拠）
+ *  kind: in=収入 / out=支出 / xfer=振替（集計外）
+ * ================================================================ */
+const DEFAULT_CATEGORIES = [
+  { id: "in_nenkin",   kind: "in",  group: "年金",       label: "年金（国民年金・厚生年金・共済年金等）" },
+  { id: "in_kyuyo",    kind: "in",  group: "給与等",     label: "給与・役員報酬等" },
+  { id: "in_fudosan",  kind: "in",  group: "不動産",     label: "賃料収入（家賃・地代等）" },
+  { id: "in_rishi",    kind: "in",  group: "その他",     label: "預貯金利息・配当" },
+  { id: "in_hoken",    kind: "in",  group: "その他",     label: "保険金・給付金・還付金" },
+  { id: "in_sonota",   kind: "in",  group: "その他",     label: "その他の収入" },
+
+  { id: "out_shoku",   kind: "out", group: "生活費",     label: "食費・日用品" },
+  { id: "out_kounetsu",kind: "out", group: "生活費",     label: "電気・ガス・水道代等" },
+  { id: "out_tsushin", kind: "out", group: "生活費",     label: "通信費（電話・インターネット等）" },
+  { id: "out_shisetsu",kind: "out", group: "療養費",     label: "施設利用料" },
+  { id: "out_iryo",    kind: "out", group: "療養費",     label: "入院費・医療費・薬代" },
+  { id: "out_kaigo",   kind: "out", group: "療養費",     label: "介護サービス利用料・介護用品" },
+  { id: "out_yachin",  kind: "out", group: "住居費",     label: "家賃・地代" },
+  { id: "out_kanri",   kind: "out", group: "住居費",     label: "管理費・修繕費等" },
+  { id: "out_kotei",   kind: "out", group: "税金",       label: "固定資産税" },
+  { id: "out_jumin",   kind: "out", group: "税金",       label: "住民税" },
+  { id: "out_shotoku", kind: "out", group: "税金",       label: "所得税" },
+  { id: "out_kenpo",   kind: "out", group: "保険料",     label: "国民健康保険料・後期高齢者医療保険料" },
+  { id: "out_kaigohok",kind: "out", group: "保険料",     label: "介護保険料" },
+  { id: "out_seiho",   kind: "out", group: "保険料",     label: "生命保険料・損害保険料" },
+  { id: "out_kozukai", kind: "out", group: "その他",     label: "こづかい" },
+  { id: "out_hensai",  kind: "out", group: "その他",     label: "負債の返済" },
+  { id: "out_sonota",  kind: "out", group: "その他",     label: "その他の支出" },
+
+  { id: "x_atm",       kind: "xfer", group: "振替", label: "振替：現金引出（預金→手元現金）" },
+  { id: "x_azuke",     kind: "xfer", group: "振替", label: "振替：現金預入（手元現金→預金）" },
+  { id: "x_card",      kind: "xfer", group: "振替", label: "振替：カード代金引落（明細で計上済）" },
+  { id: "x_koza",      kind: "xfer", group: "振替", label: "振替：本人の口座間の移動" },
+  { id: "x_tatekae",   kind: "xfer", group: "振替", label: "振替：立替金の精算（後見人等への返金）" },
+];
+const OUT_GROUPS = ["生活費", "療養費", "住居費", "税金", "保険料", "その他"];
+const IN_GROUPS = ["年金", "給与等", "不動産", "その他"];
+
+const DEFAULT_RULES = [
+  ["ネンキン", "in_nenkin"], ["年金", "in_nenkin"], ["コウセイ", "in_nenkin"], ["ｺｸﾐﾝﾈﾝｷﾝ", "in_nenkin"],
+  ["リソク", "in_rishi"], ["利息", "in_rishi"], ["ハイトウ", "in_rishi"], ["配当", "in_rishi"],
+  ["カンプ", "in_hoken"], ["還付", "in_hoken"], ["キュウフ", "in_hoken"], ["給付", "in_hoken"],
+  ["ATM", "x_atm"], ["カードシハライ", "x_atm"], ["ゲンキン", "x_atm"], ["CD", "x_atm"], ["ＣＤ", "x_atm"],
+  ["カード代金", "x_card"], ["カードダイキン", "x_card"], ["JCB", "x_card"], ["ＪＣＢ", "x_card"], ["VISA", "x_card"], ["ミツイスミトモカ-ド", "x_card"], ["ラクテンカ-ド", "x_card"], ["イオンカ-ド", "x_card"],
+  ["デンキ", "out_kounetsu"], ["電力", "out_kounetsu"], ["電気", "out_kounetsu"], ["ガス", "out_kounetsu"], ["スイドウ", "out_kounetsu"], ["水道", "out_kounetsu"],
+  ["NTT", "out_tsushin"], ["ドコモ", "out_tsushin"], ["DOCOMO", "out_tsushin"], ["KDDI", "out_tsushin"], ["ソフトバンク", "out_tsushin"], ["SOFTBANK", "out_tsushin"], ["電話", "out_tsushin"],
+  ["カイゴホケン", "out_kaigohok"], ["介護保険料", "out_kaigohok"],
+  ["コウキコウレイ", "out_kenpo"], ["後期高齢", "out_kenpo"], ["コクホ", "out_kenpo"], ["国民健康保険", "out_kenpo"],
+  ["シセツ", "out_shisetsu"], ["施設", "out_shisetsu"], ["老人ホーム", "out_shisetsu"], ["ロウジンホーム", "out_shisetsu"], ["グループホーム", "out_shisetsu"],
+  ["カイゴ", "out_kaigo"], ["介護", "out_kaigo"], ["デイサービス", "out_kaigo"], ["ヘルパー", "out_kaigo"], ["ケアプラン", "out_kaigo"], ["おむつ", "out_kaigo"],
+  ["ビョウイン", "out_iryo"], ["病院", "out_iryo"], ["クリニック", "out_iryo"], ["医院", "out_iryo"], ["薬局", "out_iryo"], ["ヤッキョク", "out_iryo"], ["歯科", "out_iryo"], ["調剤", "out_iryo"],
+  ["コテイシサン", "out_kotei"], ["固定資産", "out_kotei"], ["ジュウミン", "out_jumin"], ["住民税", "out_jumin"], ["市県民税", "out_jumin"], ["ショトクゼイ", "out_shotoku"],
+  ["セイメイ", "out_seiho"], ["生命", "out_seiho"], ["カサイ", "out_seiho"], ["損保", "out_seiho"], ["共済", "out_seiho"],
+  ["ヤチン", "out_yachin"], ["家賃", "out_yachin"], ["カンリヒ", "out_kanri"], ["管理費", "out_kanri"],
+  ["スーパー", "out_shoku"], ["ｽｰﾊﾟｰ", "out_shoku"], ["イオン", "out_shoku"], ["イトーヨーカドー", "out_shoku"], ["セブン", "out_shoku"], ["ローソン", "out_shoku"], ["ファミリーマート", "out_shoku"], ["ドラッグ", "out_shoku"], ["生協", "out_shoku"], ["コープ", "out_shoku"],
+];
+
+/* ================================================================
+ *  状態とストレージ
+ * ================================================================ */
+const STORE_KEY = "nini-kouken-shushi-v1";
+let S = null;
+
+function freshState() {
+  return {
+    version: 1,
+    profile: { honnin: "", sakuseisha: "", kankei: "", sakuseibi: todayStr(), start: "", end: "", court: "", caseNo: "",
+               cashOpening: 0, cashClosingActual: "", cashKanrisha: "" },
+    accounts: [],
+    txns: [],
+    rules: DEFAULT_RULES.map(([kw, cat]) => ({ kw, cat })),
+    categories: DEFAULT_CATEGORIES.map(c => ({ ...c })),
+    planOverride: {},
+    seq: 1,
+  };
+}
+function load() {
+  try { const raw = localStorage.getItem(STORE_KEY); if (raw) { S = migrate(JSON.parse(raw)); return; } } catch (e) {}
+  S = freshState();
+}
+function migrate(s) {
+  const f = freshState();
+  s.profile = { ...f.profile, ...(s.profile || {}) };
+  s.accounts = s.accounts || []; s.txns = s.txns || [];
+  s.rules = s.rules || f.rules; s.planOverride = s.planOverride || {};
+  // 既定区分の追加分を補う（名称変更は保持）
+  const have = new Set((s.categories || []).map(c => c.id));
+  s.categories = (s.categories || []).concat(f.categories.filter(c => !have.has(c.id)));
+  s.seq = s.seq || (s.txns.length + 1);
+  return s;
+}
+let saveWarned = false;
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
+  catch (e) {
+    console.warn(e);
+    if (!saveWarned) { saveWarned = true; alert("ブラウザへの自動保存に失敗しました（容量不足やプライベートモードの可能性）。⑥でバックアップファイルを保存してください。"); }
+  }
+}
+function uid() { return "x" + (S.seq++).toString(36) + Math.random().toString(36).slice(2, 6); }
+
+/* ================================================================
+ *  ユーティリティ
+ * ================================================================ */
+function todayStr() { const d = new Date(); return ymd(d); }
+function ymd(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function z2h(s) { // 全角英数記号→半角
+  return String(s ?? "").replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/　/g, " ");
+}
+const HK = "ｦｧｨｩｪｫｬｭｮｯｰｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ";
+const FK = "ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン";
+function normKana(s) { // 半角カナ→全角カナ、濁点合成、英字大文字化、ハイフン類統一
+  let t = z2h(s);
+  let out = "";
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i], k = HK.indexOf(ch);
+    if (k >= 0) {
+      let c = FK[k];
+      const nx = t[i + 1];
+      if (nx === "ﾞ") { const v = String.fromCharCode(c.charCodeAt(0) + 1); if ("カキクケコサシスセソタチツテトハヒフヘホ".includes(c)) { c = v; i++; } else if (c === "ウ") { c = "ヴ"; i++; } }
+      else if (nx === "ﾟ" && "ハヒフヘホ".includes(c)) { c = String.fromCharCode(c.charCodeAt(0) + 2); i++; }
+      out += c;
+    } else out += ch;
+  }
+  return out.toUpperCase().replace(/[‐－―−ｰ-]/g, "ー").replace(/\s+/g, "")
+    .replace(/[ァィゥェォャュョッヮ]/g, c => "アイウエオヤユヨツワ"["ァィゥェォャュョッヮ".indexOf(c)]); // 通帳は小書き文字を使わないため統一
+}
+function parseAmount(v) {
+  if (v == null) return NaN;
+  let t = z2h(v).replace(/[,円¥￥\\\s]/g, "").replace(/^\((.*)\)$/, "-$1").replace(/^△|^▲/, "-");
+  if (t === "" || t === "-") return NaN;
+  const n = Number(t);
+  return isFinite(n) ? n : NaN;
+}
+const ERA = { R: 2018, "令和": 2018, H: 1988, "平成": 1988, S: 1925, "昭和": 1925 };
+function parseDate(v, hintYear) {
+  let t = z2h(v).trim();
+  if (!t) return "";
+  let m;
+  if ((m = t.match(/^(令和|平成|昭和|[RHS])\s*(\d{1,2}|元)[年.\/-](\d{1,2})[月.\/-](\d{1,2})/i))) {
+    const y = ERA[m[1].toUpperCase()] + (m[2] === "元" ? 1 : +m[2]);
+    return fmt(y, m[3], m[4]);
+  }
+  if ((m = t.match(/^(\d{4})[年.\/-](\d{1,2})[月.\/-](\d{1,2})/))) return fmt(m[1], m[2], m[3]);
+  if ((m = t.match(/^(\d{4})(\d{2})(\d{2})$/))) return fmt(m[1], m[2], m[3]);
+  if ((m = t.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{1,2})$/))) { // 通帳の和暦 08-01-05 （令和年）
+    return fmt(2018 + +m[1], m[2], m[3]);
+  }
+  if ((m = t.match(/^(\d{1,2})[月.\/-](\d{1,2})日?$/)) && hintYear) return fmt(hintYear, m[1], m[2]);
+  return "";
+  function fmt(y, mo, d) { mo = +mo; d = +d; if (mo < 1 || mo > 12 || d < 1 || d > 31) return ""; return y + "-" + String(mo).padStart(2, "0") + "-" + String(d).padStart(2, "0"); }
+}
+function yen(n) { if (n == null || n === "" || isNaN(n)) return ""; return Math.round(n).toLocaleString("ja-JP"); }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function jpDate(s) {
+  if (!s) return "　　年　月　日";
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = y * 10000 + m * 100 + d;
+  let era = "", ey = 0;
+  if (dt >= 20190501) { era = "令和"; ey = y - 2018; } else if (dt >= 19890108) { era = "平成"; ey = y - 1988; } else { era = "昭和"; ey = y - 1925; }
+  return `${era}${ey === 1 ? "元" : ey}年${m}月${d}日`;
+}
+function catById(id) { return S.categories.find(c => c.id === id); }
+function monthsBetween(a, b) { // 期間の月数（日割りで小数）
+  if (!a || !b) return 0;
+  const [y1, m1, d1] = a.split("-").map(Number), [y2, m2, d2] = b.split("-").map(Number);
+  const last = new Date(y2, m2, 0).getDate();
+  if (d1 === 1 && d2 === last) return Math.max((y2 - y1) * 12 + (m2 - m1) + 1, 0); // 月初〜月末は暦月で数える
+  const days = (new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 86400000 + 1;
+  return Math.max(days / (365.25 / 12), 0);
+}
+function inPeriod(t) {
+  const p = S.profile;
+  if (p.start && t.date < p.start) return false;
+  if (p.end && t.date > p.end) return false;
+  return true;
+}
+
+/* ================================================================
+ *  CSV 読み込み
+ * ================================================================ */
+function parseCSV(text) {
+  const rows = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === "," || c === "\t") { row.push(cur); cur = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cur); rows.push(row); row = []; cur = "";
+    } else cur += c;
+  }
+  if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(x => String(x).trim() !== "")).map(r => r.map(x => String(x).trim()));
+}
+async function readFileText(file) {
+  const buf = await file.arrayBuffer();
+  let t = new TextDecoder("utf-8").decode(buf);
+  if (t.includes("�")) { try { t = new TextDecoder("shift_jis").decode(buf); } catch (e) {} }
+  return t.replace(/^﻿/, "");
+}
+
+const FIELD_DEFS = {
+  bank: [
+    { key: "date", label: "日付", pats: ["取引日", "日付", "年月日", "お取引日", "取扱日", "date"] },
+    { key: "desc", label: "摘要・内容", pats: ["摘要", "お取引内容", "取引内容", "内容", "お引出し内容", "備考", "メモ", "明細"] },
+    { key: "out", label: "出金額", pats: ["お支払金額", "お引出金額", "出金", "支払", "引出", "引落"] },
+    { key: "in", label: "入金額", pats: ["お預り金額", "お預入金額", "入金", "預入", "預り", "受取"] },
+    { key: "amount", label: "金額（1列）", pats: ["取引金額", "金額"] },
+    { key: "bal", label: "残高", pats: ["残高", "差引残高"] },
+  ],
+  card: [
+    { key: "date", label: "利用日", pats: ["利用日", "ご利用日", "利用年月日", "日付", "売上日"] },
+    { key: "desc", label: "利用店名", pats: ["利用店名", "ご利用店名", "利用先", "ご利用先", "加盟店", "店名", "内容", "摘要", "利用内容"] },
+    { key: "amount", label: "利用金額", pats: ["利用金額", "ご利用金額", "金額", "支払金額", "請求金額", "今回請求"] },
+  ],
+};
+let imp = { rows: [], headerRow: 0, map: {} };
+
+function guessHeaderRow(rows) {
+  let best = 0, bestScore = -1;
+  const all = FIELD_DEFS.bank.concat(FIELD_DEFS.card).flatMap(f => f.pats);
+  for (let i = 0; i < Math.min(rows.length, 15); i++) {
+    const score = rows[i].filter(c => all.some(p => c.includes(p))).length;
+    if (score > bestScore) { best = i; bestScore = score; }
+  }
+  return bestScore > 0 ? best : -1;
+}
+function guessMap(kind, header) {
+  const map = {}; const used = new Set();
+  for (const f of FIELD_DEFS[kind]) {
+    let idx = -1;
+    for (const p of f.pats) { idx = header.findIndex((h, i) => !used.has(i) && h.includes(p)); if (idx >= 0) break; }
+    map[f.key] = idx; if (idx >= 0) used.add(idx);
+  }
+  if (kind === "bank" && map.out >= 0 && map.in >= 0) map.amount = -1;
+  if (kind === "bank" && map.amount >= 0 && header[map.amount].includes("残高")) map.amount = -1;
+  return map;
+}
+function rowsToTxns(kind) {
+  const { rows, headerRow, map } = imp;
+  const data = rows.slice(headerRow + 1);
+  const sign = document.getElementById("imp-sign").value;
+  const out = []; let skipped = 0; let lastYear = S.profile.start ? +S.profile.start.slice(0, 4) : new Date().getFullYear();
+  for (const r of data) {
+    const date = parseDate(r[map.date], lastYear);
+    if (!date) { skipped++; continue; }
+    lastYear = +date.slice(0, 4);
+    const desc = map.desc >= 0 ? r[map.desc] : "";
+    let dir, amt;
+    if (kind === "bank" && (map.out >= 0 || map.in >= 0) && map.amount < 0) {
+      const o = map.out >= 0 ? parseAmount(r[map.out]) : NaN, i = map.in >= 0 ? parseAmount(r[map.in]) : NaN;
+      if (!isNaN(o) && o !== 0) { dir = "out"; amt = Math.abs(o); }
+      else if (!isNaN(i) && i !== 0) { dir = "in"; amt = Math.abs(i); }
+      else { skipped++; continue; }
+    } else {
+      const a = parseAmount(r[map.amount]);
+      if (isNaN(a) || a === 0) { skipped++; continue; }
+      if (kind === "card") { dir = a > 0 ? "out" : "in"; }
+      else dir = (sign === "minusOut") === (a < 0) ? "out" : "in";
+      amt = Math.abs(a);
+    }
+    const bal = map.bal >= 0 ? parseAmount(r[map.bal]) : NaN;
+    out.push({ date, desc, dir, amount: amt, bal: isNaN(bal) ? null : bal });
+  }
+  return { list: out, skipped };
+}
+
+/* ================================================================
+ *  分類・重複検出・集計
+ * ================================================================ */
+function classify(text, dir) {
+  const n = normKana(text);
+  for (const r of S.rules) {
+    const kw = normKana(r.kw);
+    if (!kw || !n.includes(kw)) continue;
+    const c = catById(r.cat);
+    if (!c) continue;
+    if (c.kind === "xfer" || c.kind === dir) return c.id;
+  }
+  return "";
+}
+function addTxn(t) {
+  const base = { id: uid(), date: "", desc: "", payee: "", dir: "out", amount: 0, source: "bank", accountId: "", method: "", cat: "", memo: "", docNo: "", bal: null };
+  const x = { ...base, ...t };
+  if (!x.cat) { x.cat = classify(x.desc + " " + x.payee, x.dir); if (x.source !== "bank" && catById(x.cat)?.kind === "xfer") x.cat = ""; }
+  S.txns.push(x);
+  return x;
+}
+function keyOf(t) { return [t.source, t.accountId, t.date, t.dir, t.amount, normKana(t.desc)].join("|"); }
+function detectDups() {
+  // レシートとカード明細で日付±1日・同額のものを重複候補とする
+  const dup = new Set();
+  const cards = S.txns.filter(t => t.source === "card" && t.dir === "out");
+  for (const r of S.txns.filter(t => t.source === "receipt")) {
+    for (const c of cards) {
+      if (c.amount === r.amount && Math.abs(new Date(c.date) - new Date(r.date)) <= 86400000) { dup.add(r.id); dup.add(c.id); }
+    }
+  }
+  return dup;
+}
+function sortTxns() { S.txns.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)); }
+function renumberDocs() {
+  sortTxns();
+  let n = 1;
+  for (const t of S.txns) { const c = catById(t.cat); if (c && c.kind !== "xfer" && inPeriod(t)) t.docNo = String(n++); else t.docNo = ""; }
+  save();
+}
+
+function summarize() {
+  const per = S.txns.filter(inPeriod);
+  const byCat = {};
+  for (const c of S.categories) byCat[c.id] = 0;
+  let inc = 0, exp = 0, uncat = 0;
+  for (const t of per) {
+    const c = catById(t.cat);
+    if (!c) { uncat++; continue; }
+    if (c.kind === "xfer") continue;
+    // 収入区分で出金（例：返金）は収入から差し引く。支出区分で入金（返品・返金）は支出から差し引く
+    const s = (c.kind === "in") === (t.dir === "in") ? 1 : -1;
+    byCat[c.id] += s * t.amount;
+    if (c.kind === "in") inc += s * t.amount; else exp += s * t.amount;
+  }
+  // 口座ごとの残高計算
+  const accts = S.accounts.map(a => {
+    const tx = per.filter(t => t.source === "bank" && t.accountId === a.id);
+    const ins = tx.filter(t => t.dir === "in").reduce((s, t) => s + t.amount, 0);
+    const outs = tx.filter(t => t.dir === "out").reduce((s, t) => s + t.amount, 0);
+    const open = Number(a.opening) || 0;
+    const calc = open + ins - outs;
+    const actual = a.closing === "" || a.closing == null ? null : Number(a.closing);
+    return { ...a, open, ins, outs, calc, actual, diff: actual == null ? null : actual - calc };
+  });
+  // 手元現金
+  const cashOpen = Number(S.profile.cashOpening) || 0;
+  let cashIn = 0, cashOut = 0;
+  for (const t of per) {
+    if (t.cat === "x_atm" && t.source === "bank") cashIn += t.amount;
+    if (t.cat === "x_azuke" && t.source === "bank") cashOut += t.amount;
+    if (t.source === "receipt" && t.method === "cash") { if (t.dir === "out") cashOut += t.amount; else cashIn += t.amount; }
+    if (t.source === "cash") { if (t.dir === "in") cashIn += t.amount; else cashOut += t.amount; }
+  }
+  const cashCalc = cashOpen + cashIn - cashOut;
+  const cashActual = S.profile.cashClosingActual === "" || S.profile.cashClosingActual == null ? null : Number(S.profile.cashClosingActual);
+  // 立替
+  const counted = t => { const c = catById(t.cat); return c && c.kind !== "xfer"; };
+  const advance = per.filter(t => t.source === "receipt" && t.method === "advance" && counted(t)).reduce((s, t) => s + (t.dir === "out" ? t.amount : -t.amount), 0);
+  const advancePaid = per.filter(t => t.cat === "x_tatekae").reduce((s, t) => s + t.amount, 0);
+  // カード
+  const cardUse = per.filter(t => t.source === "card" && counted(t)).reduce((s, t) => s + (t.dir === "out" ? t.amount : -t.amount), 0);
+  const cardPaid = per.filter(t => t.cat === "x_card").reduce((s, t) => s + t.amount, 0);
+  const months = monthsBetween(S.profile.start || (per[0] && per[0].date), S.profile.end || (per.length && per[per.length - 1].date));
+  return { per, byCat, inc, exp, uncat, accts, cashOpen, cashIn, cashOut, cashCalc, cashActual, advance, advancePaid, cardUse, cardPaid, months };
+}
+
+/* ================================================================
+ *  画面描画
+ * ================================================================ */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+
+function catOptions(sel, dirFilter) {
+  const kinds = { in: "収入", out: "支出", xfer: "振替（集計外）" };
+  let h = `<option value="">（未分類）</option>`;
+  for (const k of ["out", "in", "xfer"]) {
+    if (dirFilter && k !== "xfer" && k !== dirFilter) continue;
+    h += `<optgroup label="${kinds[k]}">` + S.categories.filter(c => c.kind === k)
+      .map(c => `<option value="${c.id}"${c.id === sel ? " selected" : ""}>${k === "xfer" ? "" : esc(c.group) + "／"}${esc(c.label)}</option>`).join("") + `</optgroup>`;
+  }
+  return h;
+}
+function acctName(a) { return a ? `${a.bank || "（金融機関）"} ${a.branch || ""} ${a.number ? "No." + a.number : ""}`.trim() : ""; }
+function acctOptions(sel) {
+  return S.accounts.length ? S.accounts.map(a => `<option value="${a.id}"${a.id === sel ? " selected" : ""}>${esc(acctName(a))}</option>`).join("")
+                           : `<option value="">（先に①で口座を登録してください）</option>`;
+}
+
+function renderBasic() {
+  $$("[data-p]").forEach(el => { const v = S.profile[el.dataset.p]; el.value = v ?? ""; });
+  const tb = $("#acct-table tbody");
+  tb.innerHTML = S.accounts.map(a => `<tr data-id="${a.id}">
+    <td><input data-a="bank" value="${esc(a.bank)}" placeholder="○○銀行"></td>
+    <td><input data-a="branch" value="${esc(a.branch)}" placeholder="○○支店"></td>
+    <td><select data-a="type">${["普通", "定期", "通常貯金", "定額貯金", "当座", "その他"].map(x => `<option${x === a.type ? " selected" : ""}>${x}</option>`).join("")}</select></td>
+    <td><input data-a="number" value="${esc(a.number)}"></td>
+    <td><input data-a="opening" type="number" value="${esc(a.opening)}" style="text-align:right"></td>
+    <td><input data-a="closing" type="number" value="${esc(a.closing)}" style="text-align:right" placeholder="空欄可"></td>
+    <td><input data-a="confirmDate" type="date" value="${esc(a.confirmDate)}"></td>
+    <td><input data-a="kanrisha" value="${esc(a.kanrisha)}" placeholder="管理者"></td>
+    <td><button class="small danger" data-del-acct="${a.id}">削除</button></td></tr>`).join("")
+    || `<tr><td colspan="9" class="hint">まだ口座がありません。「＋ 口座を追加」を押してください。</td></tr>`;
+}
+function renderImportSelectors() {
+  $("#imp-acct").innerHTML = acctOptions($("#imp-acct").value);
+  $("#man-acct").innerHTML = acctOptions($("#man-acct").value);
+}
+function renderReceiptForm() {
+  $("#rc-cat").innerHTML = catOptions($("#rc-cat").value || "out_kaigo", "out").replace('<option value="">（未分類）</option>', "");
+  const payees = [...new Set(S.txns.filter(t => t.source === "receipt").map(t => t.payee).filter(Boolean))];
+  $("#payee-list").innerHTML = payees.map(p => `<option value="${esc(p)}">`).join("");
+  const recent = S.txns.filter(t => t.source === "receipt").slice(-15).reverse();
+  $("#rc-recent").innerHTML = `<tr><th>日付</th><th>支払先</th><th class="num">金額</th><th>区分</th><th>支払方法</th><th>メモ</th><th></th></tr>` +
+    recent.map(t => `<tr><td>${t.date}</td><td>${esc(t.payee)}</td><td class="num">${yen(t.amount)}</td><td>${esc(catById(t.cat)?.label || "")}</td>
+      <td>${t.method === "advance" ? "立替" : "現金"}</td><td>${esc(t.memo)}</td><td><button class="small danger" data-del-tx="${t.id}">削除</button></td></tr>`).join("");
+}
+function srcLabel(t) {
+  if (t.source === "bank") return "通帳：" + (S.accounts.find(a => a.id === t.accountId)?.bank || "");
+  if (t.source === "card") return "カード：" + (t.cardName || "");
+  if (t.source === "receipt") return t.method === "advance" ? "レシート（立替）" : "レシート（現金）";
+  return t.source;
+}
+function renderList() {
+  renumberDocs();
+  const sm = summarize();
+  const dups = detectDups();
+  $("#kpi").innerHTML = `<div>期間内の明細<b>${sm.per.length}件</b></div>
+    <div>収入合計<b class="ok">${yen(sm.inc)}円</b></div>
+    <div>支出合計<b class="err">${yen(sm.exp)}円</b></div>
+    <div>収支差<b>${yen(sm.inc - sm.exp)}円</b></div>
+    <div>未分類<b class="${sm.uncat ? "warn" : "ok"}">${sm.uncat}件</b></div>
+    <div>重複候補<b class="${dups.size ? "warn" : "ok"}">${dups.size}件</b></div>`;
+  const f = $("#flt-src").value, q = normKana($("#flt-q").value);
+  let list = S.txns.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  if (f === "uncat") list = list.filter(t => !t.cat);
+  else if (f === "dup") list = list.filter(t => dups.has(t.id));
+  else if (f) list = list.filter(t => t.source === f);
+  if (q) list = list.filter(t => normKana(t.desc + t.payee + t.memo).includes(q));
+  const rows = list.slice(0, 1500).map(t => {
+    const c = catById(t.cat);
+    const cls = [!t.cat ? "uncat" : "", c && c.kind === "xfer" ? "transfer" : "", dups.has(t.id) ? "dup" : ""].join(" ");
+    return `<tr data-id="${t.id}" class="${cls}">
+      <td>${esc(t.docNo)}</td>
+      <td><input type="date" data-t="date" value="${t.date}"></td>
+      <td style="white-space:nowrap">${esc(srcLabel(t))}${inPeriod(t) ? "" : ' <span class="pill">期間外</span>'}</td>
+      <td><input data-t="desc" value="${esc(t.source === "receipt" ? t.payee : t.desc)}"></td>
+      <td><span class="pill ${t.dir}">${t.dir === "in" ? "入金" : "出金"}</span></td>
+      <td class="num"><input type="number" data-t="amount" value="${t.amount}" style="text-align:right;width:7em"></td>
+      <td><select data-t="cat">${catOptions(t.cat)}</select></td>
+      <td><input data-t="memo" value="${esc(t.memo)}" placeholder="メモ"></td>
+      <td><button class="small danger" data-del-tx="${t.id}">削除</button></td></tr>`;
+  }).join("");
+  $("#tx-table").innerHTML = `<tr><th>資料<br>番号</th><th>日付</th><th>出所</th><th>摘要・支払先</th><th>入出</th><th class="num">金額</th><th>区分</th><th>メモ</th><th></th></tr>` +
+    (rows || `<tr><td colspan="9" class="hint">明細がありません。②・③で取り込み／入力してください。</td></tr>`) +
+    (list.length > 1500 ? `<tr><td colspan="9" class="hint">先頭1500件のみ表示しています。絞り込んでください。</td></tr>` : "");
+}
+function renderSettings() {
+  $("#rule-table").innerHTML = `<tr><th>#</th><th>キーワード</th><th>区分</th><th></th></tr>` + S.rules.map((r, i) =>
+    `<tr><td>${i + 1}</td><td>${esc(r.kw)}</td><td>${esc(catById(r.cat)?.label || r.cat)}</td>
+     <td><button class="small" data-rule-up="${i}">↑</button> <button class="small danger" data-rule-del="${i}">削除</button></td></tr>`).join("");
+  $("#rule-cat").innerHTML = catOptions("").replace('<option value="">（未分類）</option>', "");
+  $("#cat-table").innerHTML = `<tr><th>種類</th><th>グループ</th><th>項目名（帳票に表示）</th></tr>` + S.categories.map(c =>
+    `<tr><td>${{ in: "収入", out: "支出", xfer: "振替" }[c.kind]}</td><td>${esc(c.group)}</td><td><input data-cat-label="${c.id}" value="${esc(c.label)}"></td></tr>`).join("");
+}
+
+/* ================================================================
+ *  帳票
+ * ================================================================ */
+function headerBlock(title, extraRight) {
+  const p = S.profile;
+  return `<h1>${title}</h1>
+  <div class="meta"><div>本人氏名：<b>${esc(p.honnin) || "　　　　　　　　"}</b>${p.caseNo ? "　事件番号：" + esc(p.caseNo) : ""}</div>
+  <div class="r">作成日：${jpDate(p.sakuseibi)}<br>作成者：${esc(p.sakuseisha) || "　　　　　　"}${p.kankei ? "（本人の" + esc(p.kankei) + "）" : ""}${extraRight || ""}</div></div>`;
+}
+function periodText() {
+  const p = S.profile;
+  return `${jpDate(p.start)} から ${jpDate(p.end)} まで`;
+}
+function docNosFor(sm, catId) {
+  const nos = sm.per.filter(t => t.cat === catId && t.docNo).map(t => +t.docNo).sort((a, b) => a - b);
+  if (!nos.length) return "";
+  // 連番をまとめる 1,2,3,5 → 1〜3,5
+  const out = []; let s = nos[0], prev = nos[0];
+  for (let i = 1; i <= nos.length; i++) {
+    if (nos[i] === prev + 1) { prev = nos[i]; continue; }
+    out.push(s === prev ? String(s) : `${s}〜${prev}`); s = prev = nos[i];
+  }
+  const txt = out.join(",");
+  return txt.length > 18 ? `${nos[0]}〜${nos[nos.length - 1]}の一部` : txt;
+}
+function planValue(sm, c) {
+  const o = S.planOverride[c.id];
+  if (o !== undefined && o !== "") return Number(o);
+  return sm.months > 0 ? Math.round(sm.byCat[c.id] / sm.months) : 0;
+}
+function docYotei(sm) {
+  const cats = k => S.categories.filter(c => c.kind === k);
+  const rowsFor = (kind, groups) => groups.map(g => {
+    const cs = cats(kind).filter(c => c.group === g);
+    return cs.map((c, i) => `<tr>${i === 0 ? `<td class="grp" rowspan="${cs.length}">${g}</td>` : ""}
+      <td>${esc(c.label.replace(/（.*?）/, ""))}</td>
+      <td class="num"><input class="plan noprint-border" data-plan="${c.id}" value="${yen(planValue(sm, c))}"></td>
+      <td class="num">${yen(sm.byCat[c.id]) || ""}</td>
+      <td>${docNosFor(sm, c.id)}</td></tr>`).join("");
+  }).join("");
+  const sumIn = cats("in").reduce((s, c) => s + planValue(sm, c), 0);
+  const sumOut = cats("out").reduce((s, c) => s + planValue(sm, c), 0);
+  return `<div class="doc" data-doc="yotei">
+    ${headerBlock("収支予定表")}
+    <p class="note">本人の収入及び支出について、1か月あたりの金額（月額）を記載しています。月額は ${periodText()}（約${sm.months.toFixed(1)}か月）の実績の月平均を基に算出しました。${S.profile.start ? "" : "（対象期間が未設定のため、明細の最初と最後の日付から計算）"}</p>
+    <div class="sec">1　本人の定期的な収入</div>
+    <table><tr><th style="width:4.5em">種別</th><th>名称・内容</th><th style="width:8em">月額（円）</th><th style="width:8em">期間実績（円）</th><th style="width:9em">資料番号</th></tr>
+      ${rowsFor("in", IN_GROUPS)}
+      <tr class="total"><td colspan="2">収入合計　①</td><td class="num">${yen(sumIn)}</td><td class="num">${yen(sm.inc)}</td><td></td></tr></table>
+    <div class="sec">2　本人の定期的な支出</div>
+    <table><tr><th style="width:4.5em">品目</th><th>内容</th><th style="width:8em">月額（円）</th><th style="width:8em">期間実績（円）</th><th style="width:9em">資料番号</th></tr>
+      ${rowsFor("out", OUT_GROUPS)}
+      <tr class="total"><td colspan="2">支出合計　②</td><td class="num">${yen(sumOut)}</td><td class="num">${yen(sm.exp)}</td><td></td></tr></table>
+    <table><tr class="total"><td>収支（①－②）　月額</td><td class="num" style="width:8em">${yen(sumIn - sumOut)}</td><td>年額換算</td><td class="num" style="width:8em">${yen((sumIn - sumOut) * 12)}</td></tr></table>
+    <p class="note">※ 年金は2か月ごとに支給されるため、1か月あたりに換算しています。※ 資料番号は「収支明細書」および添付の領収書・通帳写し等の番号です。${Object.keys(S.planOverride).some(k => S.planOverride[k] !== "" && S.planOverride[k] != null) ? "<br>※ 一部の月額は、今後の見込みを踏まえて実績の月平均から修正しています。" : ""}</p>
+  </div>`;
+}
+function docMokuroku(sm) {
+  const p = S.profile;
+  const total = sm.accts.reduce((s, a) => s + (a.actual ?? a.calc), 0);
+  const cash = sm.cashActual ?? sm.cashCalc;
+  return `<div class="doc" data-doc="mokuroku">
+    ${headerBlock("財産目録")}
+    <p class="note">（${jpDate(p.end || p.sakuseibi)} 現在）　※ 預貯金・現金の部分です。不動産・保険・有価証券等は、裁判所の財産目録書式の該当欄に別途記入してください。</p>
+    <div class="sec">1　預貯金・現金</div>
+    <table><tr><th>金融機関の名称</th><th>支店名</th><th>口座種別</th><th>口座番号</th><th style="width:8.5em">残高（円）</th><th>最終確認日</th><th>管理者</th></tr>
+      ${sm.accts.map(a => `<tr><td>${esc(a.bank)}</td><td>${esc(a.branch)}</td><td>${esc(a.type)}</td><td>${esc(a.number)}</td>
+        <td class="num">${yen(a.actual ?? a.calc)}</td><td>${a.confirmDate ? jpDate(a.confirmDate) : ""}</td><td>${esc(a.kanrisha)}</td></tr>`).join("")}
+      <tr><td colspan="4">現金（手元保管分）</td><td class="num">${yen(cash)}</td><td>${p.end ? jpDate(p.end) : ""}</td><td>${esc(p.cashKanrisha)}</td></tr>
+      <tr class="total"><td colspan="4">合　計</td><td class="num">${yen(total + cash)}</td><td colspan="2"></td></tr></table>
+    <p class="note">※ 残高は通帳の記帳による額（未入力の場合は期首残高と明細からの計算額）です。通帳の写し（表紙・見開き1ページ目・直近の記帳部分）を添付してください。</p>
+  </div>`;
+}
+function docJokyo(sm) {
+  const p = S.profile;
+  const open = sm.accts.reduce((s, a) => s + a.open, 0) + sm.cashOpen;
+  const close = sm.accts.reduce((s, a) => s + (a.actual ?? a.calc), 0) + (sm.cashActual ?? sm.cashCalc);
+  // 預貯金・現金の増減 ＝ 収入 − 支出 ＋ (カード利用額 − カード代金引落額) ＋ (立替額 − 立替精算額)
+  const expected = open + sm.inc - sm.exp + (sm.cardUse - sm.cardPaid) + (sm.advance - sm.advancePaid);
+  const inCats = S.categories.filter(c => c.kind === "in"), outCats = S.categories.filter(c => c.kind === "out");
+  const line = c => `<tr><td>${esc(c.group)}</td><td>${esc(c.label)}</td><td class="num">${yen(sm.byCat[c.id])}</td><td>${docNosFor(sm, c.id)}</td></tr>`;
+  return `<div class="doc" data-doc="jokyo">
+    ${headerBlock("収支状況報告書")}
+    <p class="note">報告対象期間：${periodText()}</p>
+    <div class="sec">1　収支の概要</div>
+    <table>
+      <tr><th style="width:60%">項目</th><th>金額（円）</th></tr>
+      <tr><td>前回（期首）の預貯金・現金の合計額　Ａ</td><td class="num">${yen(open)}</td></tr>
+      <tr><td>期間中の収入合計　Ｂ</td><td class="num">${yen(sm.inc)}</td></tr>
+      <tr><td>期間中の支出合計　Ｃ</td><td class="num">${yen(sm.exp)}</td></tr>
+      <tr><td>収支差（Ｂ－Ｃ）</td><td class="num">${yen(sm.inc - sm.exp)}</td></tr>
+      <tr class="total"><td>今回（期末）の預貯金・現金の合計額　Ｄ</td><td class="num">${yen(close)}</td></tr>
+    </table>
+    ${sm.advance - sm.advancePaid ? `<p class="note">※ 後見人等による立替のうち未精算額：${yen(sm.advance - sm.advancePaid)}円（Ｄに含まれていません）</p>` : ""}
+    ${sm.cardUse || sm.cardPaid ? `<p class="note">※ クレジットカード：期間中の利用額 ${yen(sm.cardUse)}円（支出Ｃに計上）／期間中の口座引落額 ${yen(sm.cardPaid)}円。差額 ${yen(sm.cardUse - sm.cardPaid)}円は、期首前の利用分の引落または期末後に引落となる利用分です。</p>` : ""}
+    ${Math.round(expected - close) ? `<p class="note">※ 計算上の期末残高（Ａ＋Ｂ－Ｃ、カード・立替の時期ずれ調整後）${yen(expected)}円と Ｄ の差：${yen(close - expected)}円（未分類の明細・記帳漏れ・現金の過不足等を確認してください）</p>` : `<p class="note">※ Ａ＋Ｂ－Ｃ（未精算の立替・カード未引落を調整後）は Ｄ と一致しています。</p>`}
+    <div class="sec">2　収入の内訳</div>
+    <table><tr><th style="width:5em">種別</th><th>項目</th><th style="width:9em">金額（円）</th><th style="width:9em">資料番号</th></tr>
+      ${inCats.map(line).join("")}<tr class="total"><td colspan="2">収入合計</td><td class="num">${yen(sm.inc)}</td><td></td></tr></table>
+    <div class="sec">3　支出の内訳</div>
+    <table><tr><th style="width:5em">品目</th><th>項目</th><th style="width:9em">金額（円）</th><th style="width:9em">資料番号</th></tr>
+      ${outCats.map(line).join("")}<tr class="total"><td colspan="2">支出合計</td><td class="num">${yen(sm.exp)}</td><td></td></tr></table>
+    <div class="sec">4　預貯金・現金の残高</div>
+    <table><tr><th>口座</th><th>期首残高</th><th>入金</th><th>出金</th><th>期末残高</th></tr>
+      ${sm.accts.map(a => `<tr><td>${esc(acctName(a))}</td><td class="num">${yen(a.open)}</td><td class="num">${yen(a.ins)}</td><td class="num">${yen(a.outs)}</td><td class="num">${yen(a.actual ?? a.calc)}</td></tr>`).join("")}
+      <tr><td>手元現金</td><td class="num">${yen(sm.cashOpen)}</td><td class="num">${yen(sm.cashIn)}</td><td class="num">${yen(sm.cashOut)}</td><td class="num">${yen(sm.cashActual ?? sm.cashCalc)}</td></tr></table>
+    <div class="sign">${p.court ? esc(p.court) + "<br>" : ""}上記のとおり報告します。<br>${jpDate(p.sakuseibi)}<br>報告者　${esc(p.sakuseisha) || "　　　　　　　　"}　　印</div>
+  </div>`;
+}
+function docMeisai(sm) {
+  const list = sm.per.filter(t => { const c = catById(t.cat); return c && c.kind !== "xfer"; });
+  const PER = 38; const pages = [];
+  for (let i = 0; i < Math.max(list.length, 1); i += PER) pages.push(list.slice(i, i + PER));
+  let runIn = 0, runOut = 0;
+  return pages.map((pg, pi) => `<div class="doc" data-doc="meisai">
+    ${headerBlock("収支明細書", `<br>${pi + 1} / ${pages.length} 枚`)}
+    <p class="note">対象期間：${periodText()}</p>
+    <table><tr><th style="width:3.2em">資料<br>番号</th><th style="width:6.2em">年月日</th><th>摘要・支払先</th><th>項目</th><th style="width:5.5em">支払方法</th><th style="width:6.5em">収入（円）</th><th style="width:6.5em">支出（円）</th></tr>
+    ${pg.map(t => {
+      const c = catById(t.cat); const isIn = c.kind === "in";
+      const amt = ((c.kind === "in") === (t.dir === "in") ? 1 : -1) * t.amount;
+      if (isIn) runIn += amt; else runOut += amt;
+      const how = t.source === "bank" ? "口座" : t.source === "card" ? "カード" : t.method === "advance" ? "立替" : "現金";
+      return `<tr><td class="num">${esc(t.docNo)}</td><td>${t.date.replace(/-/g, "/")}</td><td>${esc(t.source === "receipt" ? t.payee : t.desc)}${t.memo ? "（" + esc(t.memo) + "）" : ""}</td>
+        <td>${esc(c.label.replace(/（.*?）/, ""))}</td><td>${how}</td><td class="num">${isIn ? yen(amt) : ""}</td><td class="num">${isIn ? "" : yen(amt)}</td></tr>`;
+    }).join("")}
+    <tr class="total"><td colspan="5">${pi === pages.length - 1 ? "合　計" : "（このページまでの累計）"}</td><td class="num">${yen(runIn)}</td><td class="num">${yen(runOut)}</td></tr></table>
+  </div>`).join("");
+}
+function renderReport() {
+  renumberDocs();
+  const sm = summarize();
+  $("#docs").innerHTML = docYotei(sm) + docMokuroku(sm) + docJokyo(sm) + docMeisai(sm);
+  applyDocFilter();
+  const msgs = [];
+  if (!S.profile.honnin) msgs.push("本人氏名が未入力");
+  if (!S.profile.start || !S.profile.end) msgs.push("対象期間が未設定");
+  if (sm.uncat) msgs.push(`未分類の明細が${sm.uncat}件（集計に含まれていません）`);
+  const d = detectDups().size; if (d) msgs.push(`重複候補が${d}件`);
+  const mo = Math.round(sm.months * 10) / 10;
+  if (sm.byCat.in_nenkin && (mo % 2 !== 0)) msgs.push(`年金は2か月ごとの支給のため、対象期間が${mo}か月だと収支予定表の年金月額が実態とずれます（期間を偶数か月にするか、月額欄を手直ししてください）`);
+  for (const a of sm.accts) if (a.diff) msgs.push(`${a.bank}：通帳の期末残高と計算額が${yen(a.diff)}円ずれています`);
+  if (sm.cashActual != null && Math.round(sm.cashActual - sm.cashCalc)) msgs.push(`手元現金：実際額と計算額が${yen(sm.cashActual - sm.cashCalc)}円ずれています`);
+  $("#rep-check").innerHTML = msgs.length ? `<span class="warn">確認：${msgs.map(esc).join("／")}</span>` : `<span class="ok">チェックOK（未分類・残高のずれはありません）</span>`;
+}
+function applyDocFilter() {
+  const w = $("#rep-which").value;
+  $$("#docs .doc").forEach(d => { const show = w === "all" || d.dataset.doc === w; d.style.display = show ? "" : "none"; d.classList.toggle("skip", !show); });
+}
+
+/* ---- 出力 ---- */
+function download(name, data, type) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function fileBase() { return `収支報告_${S.profile.honnin || "本人"}_${(S.profile.end || todayStr()).replace(/-/g, "")}`; }
+function exportXls() {
+  renderReport();
+  const w = $("#rep-which").value;
+  const docs = $$("#docs .doc").filter(d => w === "all" || d.dataset.doc === w);
+  const body = docs.map(d => {
+    const c = d.cloneNode(true);
+    c.querySelectorAll("input.plan").forEach(i => { const td = i.parentNode; td.textContent = i.value; });
+    return c.innerHTML;
+  }).join('<br style="mso-data-placement:same-cell">');
+  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8">
+    <style>table{border-collapse:collapse} td,th{border:.5pt solid #000;font-size:10pt;mso-number-format:"\\@"} td.num{mso-number-format:"#,##0";text-align:right} h1{font-size:16pt} tr.total td{font-weight:bold}</style></head><body>${body}</body></html>`;
+  download(fileBase() + ".xls", "﻿" + html, "application/vnd.ms-excel");
+}
+function exportCsv() {
+  renumberDocs();
+  const sm = summarize();
+  const head = ["資料番号", "日付", "出所", "摘要・支払先", "入出", "金額", "区分種類", "グループ", "区分", "メモ"];
+  const lines = [head].concat(sm.per.map(t => { const c = catById(t.cat);
+    return [t.docNo, t.date, srcLabel(t), t.source === "receipt" ? t.payee : t.desc, t.dir === "in" ? "入金" : "出金", t.amount,
+      c ? { in: "収入", out: "支出", xfer: "振替" }[c.kind] : "未分類", c?.group || "", c?.label || "", t.memo]; }));
+  const csv = lines.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  download(fileBase() + "_明細.csv", "﻿" + csv, "text/csv");
+}
+
+/* ================================================================
+ *  サンプルデータ
+ * ================================================================ */
+function loadSample() {
+  S = freshState();
+  Object.assign(S.profile, { honnin: "後見 花子", sakuseisha: "後見 太郎", kankei: "長男", start: "2026-07-01", end: "2026-09-30", court: "○○家庭裁判所 御中", cashOpening: 20000, cashKanrisha: "後見 太郎" });
+  const a1 = { id: uid(), bank: "○○銀行", branch: "△△支店", type: "普通", number: "1234567", opening: 1500000, closing: "", confirmDate: "2026-09-30", kanrisha: "後見 太郎" };
+  const a2 = { id: uid(), bank: "ゆうちょ銀行", branch: "〇一八店", type: "通常貯金", number: "12345678", opening: 800000, closing: "", confirmDate: "2026-09-30", kanrisha: "後見 太郎" };
+  S.accounts.push(a1, a2);
+  const B = (d, desc, out, inn, acct = a1) => addTxn({ source: "bank", accountId: acct.id, date: d, desc, dir: out ? "out" : "in", amount: out || inn });
+  for (const m of ["07", "08", "09"]) {
+    B(`2026-${m}-05`, "ﾃﾞﾝｷﾘﾖｳｷﾝ", 6800); B(`2026-${m}-10`, "ｽｲﾄﾞｳ", 2900); B(`2026-${m}-12`, "NTTﾋｶﾞｼ", 3300);
+    B(`2026-${m}-27`, "ｶｲｺﾞｼｾﾂ ｻｸﾗﾎｰﾑ", 152000); B(`2026-${m}-20`, "ATM", 30000);
+  }
+  // カード代金の引落（カード明細で計上済みのため振替）
+  B("2026-07-27", "ｶ-ﾄﾞﾀﾞｲｷﾝ JCB", 12000); B("2026-08-27", "ｶ-ﾄﾞﾀﾞｲｷﾝ JCB", 15400); B("2026-09-28", "ｶ-ﾄﾞﾀﾞｲｷﾝ JCB", 6000);
+  B("2026-08-15", "ﾈﾝｷﾝ ｺｳｾｲ", 0, 280000); B("2026-08-15", "ﾈﾝｷﾝ ｺｸﾐﾝ", 0, 130000);
+  B("2026-07-31", "ｶｲｺﾞﾎｹﾝﾘﾖｳ", 6200); B("2026-09-30", "ｶｲｺﾞﾎｹﾝﾘﾖｳ", 6200);
+  B("2026-07-31", "ｺｳｷｺｳﾚｲｲﾘﾖｳ", 4500); B("2026-08-31", "ｺｳｷｺｳﾚｲｲﾘﾖｳ", 4500); B("2026-09-30", "ｺｳｷｺｳﾚｲｲﾘﾖｳ", 4500);
+  B("2026-07-31", "ｼﾞﾕｳﾐﾝｾﾞｲ", 8000);
+  B("2026-09-20", "ﾘｿｸ", 0, 12, a2);
+  const C = (d, desc, amt) => addTxn({ source: "card", cardName: "JCBカード", date: d, desc, dir: "out", amount: amt });
+  C("2026-06-20", "ｲｵﾝ ｽ-ﾊﾟ-", 12000);
+  C("2026-07-18", "イオン △△店", 8400); C("2026-07-22", "ドラッグストア○○", 7000);
+  C("2026-08-19", "○○調剤薬局", 2400); C("2026-08-25", "AMAZON.CO.JP", 3600);
+  const R = (d, payee, amt, cat, memo, method = "cash") => addTxn({ source: "receipt", date: d, payee, desc: payee, dir: "out", amount: amt, cat, memo, method });
+  R("2026-07-03", "△△クリニック", 1840, "out_iryo", "定期受診");
+  R("2026-07-03", "□□調剤薬局", 920, "out_iryo", "処方薬");
+  R("2026-07-21", "ホームセンター××", 4380, "out_kaigo", "おむつ・介護用品");
+  R("2026-08-09", "理容室○○", 2500, "out_sonota", "訪問理容");
+  R("2026-08-19", "○○調剤薬局", 2400, "out_iryo", "処方薬（カード払い）");
+  R("2026-09-05", "△△クリニック", 1840, "out_iryo", "定期受診");
+  R("2026-09-14", "百貨店○○", 5500, "out_kozukai", "衣類", "advance");
+  save(); renderAll();
+}
+
+/* ================================================================
+ *  イベント
+ * ================================================================ */
+function renderAll() { renderBasic(); renderImportSelectors(); renderReceiptForm(); renderList(); renderSettings();
+  if ($("#t-report").classList.contains("active")) renderReport(); }
+
+function bind() {
+  $("#tabs").addEventListener("click", e => {
+    const b = e.target.closest("button[data-tab]"); if (!b) return;
+    $$("#tabs button").forEach(x => x.classList.toggle("active", x === b));
+    $$("section.tab").forEach(s => s.classList.toggle("active", s.id === b.dataset.tab));
+    if (b.dataset.tab === "t-report") renderReport();
+    if (b.dataset.tab === "t-list") renderList();
+    if (b.dataset.tab === "t-import") renderImportSelectors();
+    if (b.dataset.tab === "t-receipt") renderReceiptForm();
+    if (b.dataset.tab === "t-settings") renderSettings();
+  });
+  // 基本情報
+  $$("[data-p]").forEach(el => el.addEventListener("change", () => { S.profile[el.dataset.p] = el.value; save(); }));
+  $("#add-acct").onclick = () => { S.accounts.push({ id: uid(), bank: "", branch: "", type: "普通", number: "", opening: 0, closing: "", confirmDate: "", kanrisha: S.profile.sakuseisha || "" }); save(); renderBasic(); };
+  $("#acct-table").addEventListener("change", e => {
+    const tr = e.target.closest("tr[data-id]"); if (!tr || !e.target.dataset.a) return;
+    const a = S.accounts.find(x => x.id === tr.dataset.id); a[e.target.dataset.a] = e.target.value; save();
+  });
+  $("#acct-table").addEventListener("click", e => {
+    const id = e.target.dataset.delAcct; if (!id) return;
+    const n = S.txns.filter(t => t.accountId === id).length;
+    if (!confirm(`この口座を削除しますか？${n ? `\nこの口座の明細${n}件も削除されます。` : ""}`)) return;
+    S.accounts = S.accounts.filter(a => a.id !== id); S.txns = S.txns.filter(t => t.accountId !== id); save(); renderAll();
+  });
+
+  // 取込
+  $("#imp-kind").onchange = () => {
+    const card = $("#imp-kind").value === "card";
+    $("#imp-acct-wrap").style.display = card ? "none" : ""; $("#imp-cardname-wrap").style.display = card ? "" : "none";
+    if (imp.rows.length) setupMapping();
+  };
+  $("#imp-file").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    imp.rows = parseCSV(await readFileText(f));
+    imp.fileName = f.name;
+    if (!imp.rows.length) { $("#imp-msg").textContent = "データが読み取れませんでした。"; return; }
+    if (/card|カード|meisai/i.test(f.name) && $("#imp-kind").value === "bank") { $("#imp-kind").value = "card"; $("#imp-kind").onchange(); }
+    imp.headerRow = guessHeaderRow(imp.rows);
+    setupMapping();
+  };
+  $("#imp-header-row").onchange = () => { imp.headerRow = +$("#imp-header-row").value; setupMapping(true); };
+  $("#imp-map-fields").addEventListener("change", e => { imp.map[e.target.dataset.k] = +e.target.value; drawPreview(); });
+  $("#imp-sign").onchange = drawPreview;
+  $("#imp-do").onclick = () => {
+    const kind = $("#imp-kind").value;
+    if (kind === "bank" && !S.accounts.length) { alert("先に①で口座を登録してください。"); return; }
+    const { list, skipped } = rowsToTxns(kind);
+    const acctId = $("#imp-acct").value, cardName = $("#imp-cardname").value;
+    const existing = new Set(S.txns.map(keyOf));
+    let added = 0, dup = 0;
+    for (const r of list) {
+      const t = { source: kind, accountId: kind === "bank" ? acctId : "", cardName, date: r.date, desc: r.desc, dir: r.dir, amount: r.amount, bal: r.bal };
+      const k = keyOf({ ...t });
+      if (existing.has(k)) { dup++; continue; }
+      existing.add(k); addTxn(t); added++;
+    }
+    // 残高列があれば、期首残高・期末残高を推定
+    if (kind === "bank") {
+      const a = S.accounts.find(x => x.id === acctId);
+      const withBal = list.filter(r => r.bal != null && (!S.profile.start || r.date >= S.profile.start) && (!S.profile.end || r.date <= S.profile.end));
+      if (a && withBal.length) {
+        const f = withBal[0];
+        if (!Number(a.opening)) a.opening = f.bal + (f.dir === "out" ? f.amount : -f.amount);
+        if (a.closing === "" || a.closing == null) { a.closing = withBal[withBal.length - 1].bal; a.confirmDate = withBal[withBal.length - 1].date; }
+      }
+    }
+    sortTxns(); save(); renderAll();
+    $("#imp-msg").innerHTML = `<span class="ok">${added}件を取り込みました。</span>${dup ? `（取込済みの${dup}件は重複のためスキップ）` : ""}${skipped ? `（日付・金額が読めない${skipped}行はスキップ）` : ""}　→ ④で区分を確認してください。`;
+  };
+  // 手入力
+  const manAdd = () => {
+    const d = $("#man-date").value, o = parseAmount($("#man-out").value), i = parseAmount($("#man-in").value);
+    if (!$("#man-acct").value || !S.accounts.length) { $("#man-msg").textContent = "口座を選んでください。"; return; }
+    if (!d || (isNaN(o) && isNaN(i))) { $("#man-msg").textContent = "日付と金額を入力してください。"; return; }
+    addTxn({ source: "bank", accountId: $("#man-acct").value, date: d, desc: $("#man-desc").value, dir: !isNaN(o) && o ? "out" : "in", amount: Math.abs(!isNaN(o) && o ? o : i) });
+    sortTxns(); save();
+    $("#man-msg").innerHTML = `<span class="ok">追加しました：${d} ${esc($("#man-desc").value)} ${yen(!isNaN(o) && o ? o : i)}円</span>`;
+    $("#man-desc").value = ""; $("#man-out").value = ""; $("#man-in").value = ""; $("#man-desc").focus();
+  };
+  $("#man-add").onclick = manAdd;
+  ["#man-desc", "#man-out", "#man-in"].forEach(s => $(s).addEventListener("keydown", e => { if (e.key === "Enter") manAdd(); }));
+
+  // レシート
+  $("#rc-payee").addEventListener("change", () => {
+    const p = $("#rc-payee").value; const prev = S.txns.slice().reverse().find(t => t.source === "receipt" && t.payee === p);
+    const auto = prev ? prev.cat : classify(p, "out"); if (auto) $("#rc-cat").value = auto;
+  });
+  const rcAdd = () => {
+    const d = $("#rc-date").value, amt = parseAmount($("#rc-amount").value);
+    if (!d || isNaN(amt) || !amt) { $("#rc-msg").textContent = "日付と金額を入力してください。"; return; }
+    addTxn({ source: "receipt", date: d, payee: $("#rc-payee").value, desc: $("#rc-payee").value, dir: amt < 0 ? "in" : "out", amount: Math.abs(amt),
+             cat: $("#rc-cat").value, method: $("#rc-method").value, memo: $("#rc-memo").value });
+    sortTxns(); renumberDocs(); save();
+    const t = S.txns.slice().reverse().find(x => x.source === "receipt" && x.date === d && x.amount === Math.abs(amt));
+    $("#rc-msg").innerHTML = `<span class="ok">追加しました。</span>${t && t.docNo ? `資料番号：<b>${t.docNo}</b>（レシートの裏に書いておくと便利です。※ 番号は日付順のため、後から明細を追加すると変わることがあります）` : ""}`;
+    $("#rc-amount").value = ""; $("#rc-memo").value = ""; $("#rc-payee").focus();
+    renderReceiptForm();
+  };
+  $("#rc-add").onclick = rcAdd;
+  ["#rc-amount", "#rc-memo"].forEach(s => $(s).addEventListener("keydown", e => { if (e.key === "Enter") rcAdd(); }));
+
+  // 明細一覧
+  $("#flt-src").onchange = renderList; $("#flt-q").oninput = renderList;
+  $("#auto-cat").onclick = () => { let n = 0; for (const t of S.txns) if (!t.cat) { t.cat = classify(t.desc + " " + t.payee, t.dir); if (t.cat) n++; } save(); renderList(); alert(`${n}件を自動分類しました。`); };
+  $("#renumber").onclick = () => { renumberDocs(); renderList(); };
+  document.addEventListener("click", e => {
+    const id = e.target.dataset && e.target.dataset.delTx; if (!id) return;
+    if (!confirm("この明細を削除しますか？")) return;
+    S.txns = S.txns.filter(t => t.id !== id); save(); renderList(); renderReceiptForm();
+  });
+  $("#tx-table").addEventListener("change", e => {
+    const tr = e.target.closest("tr[data-id]"); const k = e.target.dataset.t; if (!tr || !k) return;
+    const t = S.txns.find(x => x.id === tr.dataset.id);
+    if (k === "amount") t.amount = Math.abs(parseAmount(e.target.value) || 0);
+    else if (k === "desc") { if (t.source === "receipt") t.payee = e.target.value; t.desc = e.target.value; }
+    else t[k] = e.target.value;
+    if (k === "cat" && t.cat) {
+      const key = normKana(t.source === "receipt" ? t.payee : t.desc);
+      const same = S.txns.filter(x => x !== t && normKana(x.source === "receipt" ? x.payee : x.desc) === key && x.dir === t.dir && x.cat !== t.cat);
+      const kwText = (t.source === "receipt" ? t.payee : t.desc).trim();
+      if (kwText && confirm(`「${kwText}」を「${catById(t.cat).label}」に分類しました。\n${same.length ? `同じ摘要の他の${same.length}件にも適用し、` : ""}今後の取込でも自動で分類するルールとして保存しますか？`)) {
+        same.forEach(x => x.cat = t.cat);
+        S.rules = S.rules.filter(r => normKana(r.kw) !== key);
+        S.rules.unshift({ kw: kwText, cat: t.cat });
+      }
+    }
+    save(); renderList();
+  });
+
+  // 帳票
+  $("#rep-which").onchange = applyDocFilter;
+  $("#docs").addEventListener("change", e => {
+    const id = e.target.dataset.plan; if (!id) return;
+    S.planOverride[id] = e.target.value === "" ? "" : parseAmount(e.target.value); save(); renderReport();
+  });
+  $("#rep-print").onclick = () => { renderReport(); $("#t-report").classList.add("printing"); window.print(); $("#t-report").classList.remove("printing"); };
+  $("#rep-xls").onclick = exportXls;
+  $("#rep-csv").onclick = exportCsv;
+
+  // 設定
+  $("#bk-save").onclick = () => download(`収支報告データ_バックアップ_${todayStr().replace(/-/g, "")}.json`, JSON.stringify(S, null, 1), "application/json");
+  $("#bk-load").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const d = JSON.parse(await f.text()); if (!confirm("現在のデータをバックアップの内容で置き換えますか？")) return; S = migrate(d); save(); renderAll(); alert("復元しました。"); }
+    catch (err) { alert("バックアップファイルを読み込めませんでした。"); }
+  };
+  $("#bk-sample").onclick = () => { if ((S.txns.length || S.accounts.length) && !confirm("現在のデータを消して、サンプルデータを読み込みますか？")) return; loadSample(); };
+  $("#bk-clear").onclick = () => { if (!confirm("すべてのデータを消去します。よろしいですか？（元に戻せません）")) return; S = freshState(); save(); renderAll(); };
+  $("#rule-add").onclick = () => { const kw = $("#rule-kw").value.trim(); if (!kw) return; S.rules.unshift({ kw, cat: $("#rule-cat").value }); $("#rule-kw").value = ""; save(); renderSettings(); };
+  $("#rule-table").addEventListener("click", e => {
+    const up = e.target.dataset.ruleUp, del = e.target.dataset.ruleDel;
+    if (up !== undefined && +up > 0) { const i = +up; [S.rules[i - 1], S.rules[i]] = [S.rules[i], S.rules[i - 1]]; }
+    if (del !== undefined) S.rules.splice(+del, 1);
+    save(); renderSettings();
+  });
+  $("#cat-table").addEventListener("change", e => { const id = e.target.dataset.catLabel; if (!id) return; catById(id).label = e.target.value; save(); });
+}
+
+function setupMapping(keepHeader) {
+  const kind = $("#imp-kind").value;
+  const rows = imp.rows;
+  if (!keepHeader && imp.headerRow < 0) imp.headerRow = 0;
+  $("#imp-header-row").innerHTML = rows.slice(0, 15).map((r, i) => `<option value="${i}"${i === imp.headerRow ? " selected" : ""}>${i + 1}行目：${esc(r.slice(0, 4).join(" | ")).slice(0, 60)}</option>`).join("");
+  const header = rows[imp.headerRow] || [];
+  imp.map = guessMap(kind, header);
+  const cols = header.map((h, i) => `<option value="${i}">${i + 1}列目：${esc(h || "（空）")}</option>`).join("");
+  $("#imp-map-fields").innerHTML = FIELD_DEFS[kind].map(f => `<label class="f">${f.label}<select data-k="${f.key}"><option value="-1">（なし）</option>${cols}</select></label>`).join("");
+  $$("#imp-map-fields select").forEach(s => s.value = imp.map[s.dataset.k]);
+  $("#imp-sign-wrap").style.display = kind === "bank" ? "" : "none";
+  $("#imp-map").style.display = "";
+  drawPreview();
+}
+function drawPreview() {
+  const kind = $("#imp-kind").value;
+  const { list, skipped } = rowsToTxns(kind);
+  $("#imp-preview").innerHTML = `<tr><th>日付</th><th>摘要・店名</th><th>入出</th><th class="num">金額</th><th>自動分類</th></tr>` +
+    list.slice(0, 10).map(r => `<tr><td>${r.date}</td><td>${esc(r.desc)}</td><td>${r.dir === "in" ? "入金" : "出金"}</td><td class="num">${yen(r.amount)}</td>
+      <td>${esc(catById(classify(r.desc, r.dir))?.label || "（未分類）")}</td></tr>`).join("");
+  $("#imp-msg").textContent = `読み取れた明細：${list.length}件${skipped ? `（読めない行：${skipped}）` : ""}`;
+}
+
+load(); bind(); renderAll();
+</script>
+</body>
+</html>

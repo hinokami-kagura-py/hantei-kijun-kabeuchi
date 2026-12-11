@@ -11,3 +11,8 @@ Thumbs.db
 判断OS.md
 logs/
 カバレッジ.html
+
+# 収支報告書ツールのバックアップ・出力（個人情報を含むためコミットしない）
+shushi-hokoku/収支報告データ_バックアップ_*.json
+shushi-hokoku/収支報告_*.xls
+shushi-hokoku/収支報告_*_明細.csv

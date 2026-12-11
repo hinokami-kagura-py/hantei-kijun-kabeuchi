@@ -67,3 +67,7 @@ python scripts/coverage.py --dir <path>   # 判断OS.mdがあるディレクト�
 ## ライセンス
 
 [MIT](LICENSE)
+
+## 同梱ツール
+
+- [shushi-hokoku/](shushi-hokoku/) … 任意後見の監督人選任申立て用の収支報告書作成ツール（収支予定表・財産目録・収支状況報告書）
