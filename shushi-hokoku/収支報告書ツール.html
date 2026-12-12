@@ -120,7 +120,7 @@
     <h2>使い方の流れ</h2>
     <ol class="steps">
       <li>このタブで「本人（お母様）」「作成者」「対象期間」「口座（通帳）」と「期首の残高」を入力します。</li>
-      <li>②で通帳のCSV（ネットバンキングからダウンロードしたもの）やカード明細のCSVを取り込みます。CSVがない通帳は②の下の「通帳の手入力」で入力します。</li>
+      <li>②で通帳のCSV（ネットバンキングからダウンロードしたもの）や、カード会社のWebサイトからダウンロードしたカード明細のCSV、または印刷・PDF保存したカード明細のPDFを取り込みます。CSVがない通帳は②の下の「通帳の手入力」で入力します。</li>
       <li>③で現金払いのレシート・領収書を入力します（資料番号が自動で付くので、レシートの裏に同じ番号を書いておくと提出時に便利です）。</li>
       <li>④で各明細の「区分」を確認します。黄色の行は未分類です。カード代金の口座引落やATM引出しは「振替（集計外）」にすると二重計上を防げます。</li>
       <li>⑤で帳票を確認し、「印刷／PDF保存」または「Excel出力」します。</li>
@@ -163,7 +163,7 @@
 <section class="tab" id="t-import">
   <div class="card">
     <h2>CSVファイルの取込（通帳・カード明細）</h2>
-    <p class="hint">ネットバンキングやカード会社のサイトからダウンロードしたCSVを選びます（Shift_JIS / UTF-8 どちらも可）。列の対応は自動で推測しますが、違っていたら選び直してください。</p>
+    <p class="hint">ネットバンキングやカード会社のWebサイトからダウンロードしたCSVを選びます（Shift_JIS / UTF-8 どちらも可）。カード明細は「種類」を「クレジットカード明細」にします。列の対応は自動で推測しますが、違っていたら選び直してください。</p>
     <div class="row">
       <label class="f">種類
         <select id="imp-kind">
@@ -209,6 +209,26 @@
         <button class="primary" id="ocrb-import">チェックした行を取り込む</button>
         <button id="ocrb-cancel">読み取り結果を破棄</button>
         <span id="ocrb-msg" class="hint"></span>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>カード明細のPDF・写真から読み取る（AI読み取り）</h2>
+    <p class="hint">カード会社のWebサイトで「印刷」→「PDFに保存」した利用明細や、ダウンロードした明細PDF、紙の明細書の写真を選ぶと、AIが利用日・利用先・金額を1件ずつ読み取ります。複数ファイル・複数か月分をまとめて選べます。CSVがダウンロードできる場合は、上の「CSVファイルの取込」で種類を「クレジットカード明細」にして取り込むのが確実です。<span class="ai-need"></span></p>
+    <div class="row">
+      <label class="f">カード名<input id="ocrc-cardname" placeholder="例）○○カード（空欄なら明細から読み取り）"></label>
+      <label class="f">カード明細のPDF・写真<input type="file" id="ocrc-file" accept="application/pdf,image/*" multiple></label>
+      <button class="primary" id="ocrc-run">AIで読み取る</button>
+    </div>
+    <div id="ocrc-status" class="hint"></div>
+    <div id="ocrc-review" style="display:none">
+      <h3>読み取り結果の確認</h3>
+      <p class="hint">黄色の行は、すでに取り込んだカード明細と日付・金額・利用先が同じもの（取込済みの可能性）で、最初からチェックを外しています。返品・取消は「返金」にチェックが付き、選んだ区分の支出から差し引きます。明細の「ご請求額」と読み取った合計が合わない場合は、上に表示します。</p>
+      <div class="scroll" style="max-height:420px"><table class="grid" id="ocrc-table"></table></div>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="ocrc-import">チェックした行を取り込む</button>
+        <button id="ocrc-cancel">読み取り結果を破棄</button>
+        <span id="ocrc-msg" class="hint"></span>
       </div>
     </div>
   </div>
@@ -1572,6 +1592,140 @@ function importOcrb() {
   $("#ocrb-status").innerHTML = `<span class="ok">${n}件を取り込みました。</span>${skip ? `（取込済み・金額なしの${skip}件はスキップ）` : ""}　→ ④で区分を確認してください。`;
 }
 
+/* ---- クレジットカード明細（Webから印刷・保存したPDF、明細書の写真） ---- */
+const CARD_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["card_name", "statements", "rows", "warnings"],
+  properties: {
+    card_name: { type: "string", description: "カード名・カード会社名。分からなければ空文字" },
+    statements: { type: "array", description: "明細に印字されている請求ごとの合計（ご請求額）", items: { type: "object", additionalProperties: false,
+      required: ["payment_date", "billing_total"],
+      properties: {
+        payment_date: { type: "string", description: "お支払日（口座引落日）YYYY-MM-DD。なければ空文字" },
+        billing_total: { type: "integer", description: "今回のご請求額（円）。なければ0" },
+      } } },
+    rows: { type: "array", items: { type: "object", additionalProperties: false,
+      required: ["date", "description", "amount", "is_refund", "user", "note"],
+      properties: {
+        date: { type: "string", description: "ご利用日 YYYY-MM-DD" },
+        description: { type: "string", description: "ご利用先・ご利用内容（印字どおり）" },
+        amount: { type: "integer", description: "今回の請求に含まれる金額（円、正の整数）" },
+        is_refund: { type: "boolean", description: "返品・取消・返金・マイナス表示ならtrue" },
+        user: { type: "string", description: "ご利用者（本人・家族など）。印字がなければ空文字" },
+        note: { type: "string", description: "分割の回数（例：3回目/6回）、手数料、年会費などの補足。なければ空文字" },
+      } } },
+    warnings: { type: "array", items: { type: "string" }, description: "読みにくい箇所・不確かな点（日本語）" },
+  },
+};
+function cardPrompt() {
+  const p = S.profile;
+  const period = p.start && p.end ? `対象期間はおおむね ${p.start}〜${p.end} です。` : "";
+  return `これは日本のクレジットカードの利用明細です（カード会社のWebサイトから印刷・PDF保存したもの、ダウンロードした明細PDF、または紙の明細書の写真）。印字されている利用明細の行をすべて、上から順に読み取ってください。${period}
+
+- date：ご利用日を西暦の YYYY-MM-DD に直してください。和暦（令和8年＝2026年）は西暦に直します。年が印字されていない場合は、お支払日や明細の年月から判断してください。
+- description：ご利用先・ご利用内容を印字どおりに書き写してください。
+- amount：その行の「今回のお支払金額（今回ご請求額）」を円単位の正の整数で入れてください。分割払い・リボ払いの行は、ご利用金額の総額ではなく、今回の請求に含まれる金額を使い、回数を note に書きます。カンマや「円」「¥」は付けません。
+- is_refund：返品・取消・返金・マイナス表示の行は true にして、amount は正の数にしてください。
+- 年会費・分割手数料・リボ手数料・遅延損害金などの請求の行も、1件として含めてください。
+- 「ご請求額合計」「前回ご請求額」「お支払済額」「ポイント」「小計」などの、利用ではない行は rows に含めないでください。今回のご請求額（合計）とお支払日は statements に入れます。複数か月分あれば、月ごとに入れてください。
+- 家族カードなどで利用者が分かれている場合は、user に利用者を書いてください。
+- 複数ページある場合は、すべてのページの行をページ順に並べてください。同じ行が2回写っている（ページの境目など）場合は1件にして、warnings に書いてください。
+- 判読できない数字は推測で埋めず、読めた範囲で入れたうえで、どの行が不確かかを warnings に日本語で書いてください。`;
+}
+let OCRC = [];
+let OCRC_TOTALS = [];
+function ocrcExisting() {
+  return new Set(S.txns.filter(t => t.source === "card").map(t => [t.date, t.dir, t.amount, normKana(t.desc)].join("|")));
+}
+function ocrcKey(r) { return [r.date, r.refund ? "in" : "out", Number(r.amount) || 0, normKana(r.desc)].join("|"); }
+async function runCardOcr() {
+  const files = Array.from($("#ocrc-file").files || []);
+  if (!files.length) { $("#ocrc-status").textContent = "カード明細のPDFか写真を選んでください。"; return; }
+  $("#ocrc-run").disabled = true;
+  const warns = []; const n0 = OCRC.length;
+  const existing = ocrcExisting();
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      $("#ocrc-status").innerHTML = `読み取り中…（${i + 1} / ${files.length}：${esc(f.name)}）しばらくお待ちください。`;
+      try {
+        const out = await aiExtract(f, cardPrompt(), CARD_SCHEMA, (k, n) => { $("#ocrc-status").innerHTML = `読み取り中…（${i + 1} / ${files.length}：${esc(f.name)}、${k} / ${n}回目）しばらくお待ちください。`; });
+        const cardName = $("#ocrc-cardname").value.trim() || String(out.card_name || (Array.isArray(out.card_name) ? out.card_name[0] : "") || "").trim() || "カード";
+        const rows = out.rows || [];
+        if (!rows.length) warns.push(`${f.name}：利用明細の行が見つかりませんでした。`);
+        let sum = 0;
+        for (const r0 of rows) {
+          const amount = Math.abs(Math.round(Number(String(r0.amount ?? "").replace(/[,，円¥￥\s]/g, "")) || 0));
+          const refund = !!r0.is_refund || Number(String(r0.amount ?? "").replace(/[,，円¥￥\s]/g, "")) < 0;
+          const desc = String(r0.description ?? "");
+          const date = parseDate(String(r0.date ?? "")) || "";
+          sum += refund ? -amount : amount;
+          const memo = [String(r0.user ?? "").trim() ? `利用者：${String(r0.user).trim()}` : "", String(r0.note ?? "").trim()].filter(Boolean).join("　");
+          const r = { key: uid(), date, desc, amount, refund, memo, cardName, file: f.name };
+          r.dupe = existing.has(ocrcKey(r));
+          r.use = !!date && amount > 0 && !r.dupe;
+          r.cat = classify(desc, "out"); if (catById(r.cat)?.kind !== "out") r.cat = "";   // 返金も支出区分のまま（支出から差し引く）
+          OCRC.push(r);
+        }
+        const st = (out.statements || []).map(s => ({ date: parseDate(String(s.payment_date ?? "")) || "", total: Math.round(Number(String(s.billing_total ?? "").replace(/[,，円¥￥\s]/g, "")) || 0) })).filter(s => s.total);
+        if (st.length) {
+          const billed = st.reduce((a, s) => a + s.total, 0);
+          OCRC_TOTALS.push({ file: f.name, billed, sum, dates: st.map(s => s.date).filter(Boolean) });
+        }
+        (out.warnings || []).forEach(w => warns.push(`${f.name}：${w}`));
+      } catch (e) { warns.push(e.message); }
+    }
+  } finally { $("#ocrc-run").disabled = false; }
+  $("#ocrc-file").value = "";
+  const tot = OCRC_TOTALS.map(t => t.billed === t.sum
+      ? `<span class="ok">${esc(t.file)}：ご請求額 ${yen(t.billed)}円と読み取った合計が一致しました。</span>`
+      : `<span class="warn">${esc(t.file)}：ご請求額 ${yen(t.billed)}円に対し、読み取った合計は ${yen(t.sum)}円です（差 ${yen(t.billed - t.sum)}円）。読み落としや読み間違いがないか、明細と見比べてください。</span>`).join("<br>");
+  $("#ocrc-status").innerHTML = `読み取りが終わりました（確認待ち ${OCRC.length}行、今回 ${OCRC.length - n0}行）。` + (tot ? `<div>${tot}</div>` : "") + (warns.length ? `<div class="warn">${warns.map(esc).join("<br>")}</div>` : "");
+  renderOcrc();
+}
+function renderOcrc() {
+  $("#ocrc-review").style.display = OCRC.length ? "" : "none";
+  if (!OCRC.length) return;
+  $("#ocrc-table").innerHTML = `<tr><th>取込</th><th>利用日</th><th>利用先</th><th class="num">金額</th><th>返金</th><th>区分</th><th>カード名</th><th>メモ</th><th>読み取り元</th><th>確認</th></tr>` +
+    OCRC.map(r => {
+      const notes = [r.dupe ? "取込済みのカード明細と同じ可能性" : "", !r.date ? "日付が読めません" : "", !(Number(r.amount) > 0) ? "金額が読めません" : ""].filter(Boolean);
+      return `<tr data-k="${r.key}" class="${!r.date || !(Number(r.amount) > 0) ? "dup" : r.dupe ? "uncat" : ""}">
+      <td style="text-align:center"><input type="checkbox" data-o="use" ${r.use ? "checked" : ""} style="width:auto"></td>
+      <td><input type="date" data-o="date" value="${esc(r.date)}"></td>
+      <td><input data-o="desc" value="${esc(r.desc)}"></td>
+      <td class="num"><input type="number" data-o="amount" value="${r.amount || ""}" style="text-align:right;width:7em"></td>
+      <td style="text-align:center"><input type="checkbox" data-o="refund" ${r.refund ? "checked" : ""} style="width:auto"></td>
+      <td><select data-o="cat">${catOptions(r.cat, "out")}</select></td>
+      <td><input data-o="cardName" value="${esc(r.cardName)}" style="width:9em"></td>
+      <td><input data-o="memo" value="${esc(r.memo)}"></td>
+      <td class="hint">${esc(r.file)}</td><td class="hint">${notes.map(esc).join("<br>")}</td></tr>`;
+    }).join("");
+}
+function importOcrc() {
+  const existing = ocrcExisting();
+  let n = 0, skip = 0;
+  for (const r of OCRC.filter(r => r.use)) {
+    const amount = Math.abs(Number(r.amount) || 0);
+    if (!r.date || !amount) { skip++; continue; }
+    const t = { source: "card", cardName: r.cardName || "カード", date: r.date, desc: r.desc, dir: r.refund ? "in" : "out", amount, cat: r.cat, memo: r.memo || "" };
+    const k = [t.date, t.dir, t.amount, normKana(t.desc)].join("|");
+    if (existing.has(k)) { skip++; continue; }
+    existing.add(k); addTxn(t); n++;
+  }
+  OCRC = []; OCRC_TOTALS = []; sortTxns(); renumberDocs(); save(); renderAll(); renderOcrc();
+  $("#ocrc-status").innerHTML = `<span class="ok">${n}件を取り込みました。</span>${skip ? `（取込済み・日付や金額なしの${skip}件はスキップ）` : ""}　→ ④で区分を確認してください。カード代金の口座引落は「振替：カード代金」にすると二重計上になりません。`;
+}
+function bindCardOcr(ask) {
+  $("#ocrc-run").onclick = runCardOcr;
+  $("#ocrc-import").onclick = importOcrc;
+  $("#ocrc-cancel").onclick = async () => { if (await ask("読み取り結果を破棄しますか？")) { OCRC = []; OCRC_TOTALS = []; renderOcrc(); $("#ocrc-status").textContent = ""; } };
+  $("#ocrc-table").addEventListener("change", e => {
+    const tr = e.target.closest("tr[data-k]"); const k = e.target.dataset.o; if (!tr || !k) return;
+    const r = OCRC.find(x => x.key === tr.dataset.k); if (!r) return;
+    r[k] = e.target.type === "checkbox" ? e.target.checked : k === "amount" ? (e.target.value === "" ? 0 : Math.abs(Number(e.target.value))) : e.target.value;
+    renderOcrc();
+  });
+}
+
 /* ---- レシート ---- */
 function receiptSchema() {
   const outCats = S.categories.filter(c => c.kind === "out").map(c => c.id);
@@ -1698,6 +1852,7 @@ function bindAi() {
   $("#ocrb-cancel").onclick = () => { if (confirm("読み取り結果を破棄しますか？")) { OCRB = []; renderOcrb(); } };
   $("#ocrr-run").onclick = runReceiptOcr;
   $("#ocrr-import").onclick = importOcrr;
+  bindCardOcr(q => confirm(q));
   $("#ocrr-cancel").onclick = () => { if (confirm("読み取り結果を破棄しますか？")) { OCRR = []; renderOcrr(); } };
   const edit = (list, rerender) => e => {
     const tr = e.target.closest("tr[data-k]"); const k = e.target.dataset.o; if (!tr || !k) return;
